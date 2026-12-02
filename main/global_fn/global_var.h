@@ -46,7 +46,7 @@ typedef enum {
 
 // One device the user added in the hub config
 typedef struct {
-    uint8_t type;               // DevType
+    DevType type;
     char    device_id[DEVICE_ID_LEN];
 } HubDeviceEntry;
 
@@ -64,21 +64,27 @@ typedef struct {
 
 typedef struct {
     DevType           type;
+    char              timestamp[32];
     char              device_id[DEVICE_ID_LEN];
-    char              topic_base[TOPIC_BASE_LEN];   // built at boot from type + id
     bool              online;
-    int64_t           last_seen_ms;                 // hub uptime of the last message
     char              bin_version[16];              // from status
+    char              topic_base[TOPIC_BASE_LEN];   // built at boot from type + id
     SemaphoreHandle_t mutex;                        // guards the whole device object
-} Vortex_Dev;
+} Vortex_DevStatus;
 
+
+typedef struct {
+    char  timestamp[32];
+    char  level[16];
+    char  msg[128];
+} Vortex_DevLogs;
 
 
 /* ======================================================================== */
 /* ================================ VALVE ================================= */
 /* ======================================================================== */
 
-// From the valve (status / state_data / error)
+// From the valve state_data
 typedef struct {
     char  timestamp[32];
     bool  schedule_control;
@@ -90,27 +96,55 @@ typedef struct {
     bool  open_limit_click;
     bool  close_limit_available;
     bool  close_limit_click;
-    char  error_msg[100];
-} VA_DeviceData;
+} VA_StateData;
 
-// From the server (cmd_data / control_data)
+// From the server cmd_data
 typedef struct {
+    char  timestamp[32];
     bool  schedule_control;
     bool  sensor_control;
     char  name[32];
     bool  set_angle;
     int   angle;
     char  ota_version[16];
-    int   schedule_count;       // entries in control_data.schedule.schedule_info
-    char  sensor_unit_id[DEVICE_ID_LEN];    // linked sensor (step 2)
-    char  sensor_id[8];
-    int   sensor_rule_count;
-} VA_ServerData;
+    char  ota_url[16];
+} VA_CmdData;
+
+// From the server control_data
+typedef struct {
+    char day[16];
+    char open[12];
+    char close[12];
+    int  angle;    
+} ScheduleInfo;
+typedef struct {
+    int low;                 /* "0-30"  -> low=0  */
+    int high;                /*         -> high=30 */
+    int angle;               /* value   -> target angle */
+} SensorRule;
+typedef struct {
+    char  unit_id[16];
+    char  sensor_id[16];
+    char  sensor_name[32];
+    char  last_seen[32];
+    char  sensor_type[24];
+    float sensor_value;      /* arrives as string "45" -> 45.0 */
+} SensorData;
+typedef struct {
+    char         timestamp[32];
+    ScheduleInfo schedule_info[10];
+    int          schedule_count;
+    SensorRule   sensor_rules[10];
+    int          sensor_rule_count;
+    SensorData   sensor_data;
+} VA_ControlData;
 
 typedef struct {
-    Vortex_Dev    dev;
-    VA_DeviceData device;
-    VA_ServerData server;
+    Vortex_DevStatus    status;
+    VA_StateData        state;
+    Vortex_DevLogs      log;
+    VA_CmdData          cmd;
+    VA_ControlData      control;
 } Vortex_VA;
 
 
@@ -119,32 +153,32 @@ typedef struct {
 /* ============================= SENSOR UNIT ============================== */
 /* ======================================================================== */
 
-#define SU_MAX_SENSORS          8
-
+// From the sensor unit state_data
 typedef struct {
-    char  sensor_id[8];         // "S00", "S01", ...
-    char  sensor_type[24];      // "Temperature"
+    char  sensor_id[16];
+    char  sensor_type[24];
     char  sensor_name[32];
     float sensor_value;
-    char  error[64];
-} SU_Sensor;
-
-// From the sensor unit (status / state_data / error)
+} SensorS;
 typedef struct {
-    char      timestamp[32];
-    int       sensor_count;
-    SU_Sensor sensors[SU_MAX_SENSORS];
-} SU_DeviceData;
+    char  timestamp[32];
+    char  device_name[32];
+    int   sensor_count;
+    SensorS sensors[8];
+} SU_StateData;
 
-// From the server (cmd_data: only OTA today)
+// From the server cmd_data
 typedef struct {
+    char  timestamp[32];
     char  ota_version[16];
-} SU_ServerData;
+    char  ota_url[16];
+} SU_CmdData;
 
 typedef struct {
-    Vortex_Dev    dev;
-    SU_DeviceData device;
-    SU_ServerData server;
+    Vortex_DevStatus    status;
+    SU_StateData        state;
+    Vortex_DevLogs      log;
+    SU_CmdData          cmd;
 } Vortex_SU;
 
 
@@ -155,42 +189,57 @@ typedef struct {
 
 #define SP_BASES                2       // base_A, base_B
 
-// From the plug, per socket
+// From the plug state_data
 typedef struct {
-    bool  schedule_control;
-    bool  sensor_control;
-    char  name[32];
-    bool  state;                // reported ON / OFF
-    int   current;
-} SP_BaseState;
+    bool    schedule_control;
+    bool    sensor_control;
+    char    name[20];
+    bool    state;
+    float   current;
+} GetData_Plug;
+typedef struct {
+    char  timestamp[32];
+    GetData_Plug base_A;
+    GetData_Plug base_B;
+} SP_StateData;
 
+// From the server cmd_data
+typedef struct {
+    bool    schedule_control;
+    bool    sensor_control;
+    char    name[20];
+    bool    state;
+} SetData_Plug;
+typedef struct {
+    char  timestamp[32];
+    SetData_Plug base_A;
+    SetData_Plug base_B;
+    char  ota_version[16];
+    char  ota_url[16];
+} SP_CmdData;
+
+// From the server control_data
 typedef struct {
     char         timestamp[32];
-    SP_BaseState base[SP_BASES];
-    char         error_msg[100];
-} SP_DeviceData;
-
-// From the server, per socket
-typedef struct {
-    bool  schedule_control;
-    bool  sensor_control;
-    char  name[32];
-    bool  state;                // requested ON / OFF
-    int   schedule_count;
-    char  sensor_unit_id[DEVICE_ID_LEN];
-    char  sensor_id[8];
-    int   sensor_rule_count;
-} SP_BaseCommand;
+    ScheduleInfo schedule_info[10];
+    int          schedule_count;
+    SensorRule   sensor_rules[10];
+    int          sensor_rule_count;
+    SensorData   sensor_data;
+} ControlData_Plug;
 
 typedef struct {
-    SP_BaseCommand base[SP_BASES];
-    char           ota_version[16];
-} SP_ServerData;
+    char  timestamp[32];
+    ControlData_Plug base_A;
+    ControlData_Plug base_B;
+} SP_ControlData;
 
 typedef struct {
-    Vortex_Dev    dev;
-    SP_DeviceData device;
-    SP_ServerData server;
+    Vortex_DevStatus    status;
+    SP_StateData        state;
+    Vortex_DevLogs      log;
+    SP_CmdData          cmd;
+    SP_ControlData      control;
 } Vortex_SP;
 
 
