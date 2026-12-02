@@ -6,9 +6,13 @@
 #include "cJSON.h"
 #include "global_fn/global_var.h"
 
-/* Called by vortex_dev with the device mutex held */
-void va_save_device_msg(Vortex_VA *va, const char *sub, const cJSON *root);
-void va_save_server_msg(Vortex_VA *va, const char *sub, const cJSON *root);
+#define ARRAY_LEN(a)    ((int)(sizeof(a) / sizeof((a)[0])))     // entries in a fixed array
+
+/* One function per topic. Called by vortex_dev with the device mutex held */
+void va_save_state(Vortex_VA *va, const cJSON *root);       // state_data   -> va->state
+void va_save_cmd(Vortex_VA *va, const cJSON *root);         // cmd_data     -> va->cmd
+void va_save_control(Vortex_VA *va, const cJSON *root);     // control_data -> va->control
+
 void va_describe(const Vortex_VA *va, char *out, size_t out_size);
 
 #endif // VORTEX_VA_H

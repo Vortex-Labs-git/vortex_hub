@@ -8,12 +8,19 @@
  *   sensor SU202611001  ->  vortexSensors[0]  topic_base "vortex_device/sensor_unit/SU202611001"
  *   plug   SP202611001  ->  vortexPlugs[0]    topic_base "vortex_device/smart_plug/SP202611001"
  *
- * Every object starts with a Vortex_Dev (common part), so one list of
- * Vortex_Dev pointers covers all types; the type says which object it is:
+ * Every object starts with a Vortex_DevStatus (common part, member "status"),
+ * so one list of Vortex_DevStatus pointers covers all types; the type says
+ * which object it is:
  *   (Vortex_VA *)dev   when dev->type == DEV_VALVE   ... and so on.
  *
- * A message is matched to its object by its topic:
- *   vortex_device/<type>/<device_id>/<sub>    sub = status, state_data, cmd_data ...
+ * A message is matched to its object by its topic, and each topic is
+ * stored in its own part of the object:
+ *
+ *   vortex_device/<type>/<device_id>/status        -> .status   (common)
+ *                                   /state_data    -> .state    (vortex_va / su / sp)
+ *                                   /error         -> .log      (common, vortex_log)
+ *                                   /cmd_data      -> .cmd      (vortex_va / su / sp)
+ *                                   /control_data  -> .control  (valve, plug)
  */
 
 #include <string.h>
@@ -27,14 +34,15 @@
 #include "device_fn/vortex_va.h"
 #include "device_fn/vortex_su.h"
 #include "device_fn/vortex_sp.h"
+#include "device_fn/vortex_log.h"
 
 
 #define TOPIC_ROOT      "vortex_device"
 
 static const char *TAG = "VORTEX_DEV";
 
-static Vortex_Dev *s_all[HUB_MAX_DEVICES];      // every device, any type
-static int         s_all_count = 0;
+static Vortex_DevStatus *s_all[HUB_MAX_DEVICES];      // every device, any type
+static int               s_all_count = 0;
 
 
 
@@ -134,7 +142,7 @@ static void *table_alloc(int count, size_t item_size)
 /**
  * @brief Common part of a new object: id, type, topic, mutex
  */
-static void dev_setup(Vortex_Dev *dev, DevType type, const char *device_id)
+static void dev_setup(Vortex_DevStatus *dev, DevType type, const char *device_id)
 {
     dev->type = type;
     strlcpy(dev->device_id, device_id, sizeof(dev->device_id));
@@ -178,9 +186,9 @@ void vortex_dev_init_all(void)
         }
 
         switch (entry->type) {
-            case DEV_VALVE:  dev_setup(&vortexValves[vortexValveCount++].dev,   DEV_VALVE,  entry->device_id); break;
-            case DEV_SENSOR: dev_setup(&vortexSensors[vortexSensorCount++].dev, DEV_SENSOR, entry->device_id); break;
-            case DEV_PLUG:   dev_setup(&vortexPlugs[vortexPlugCount++].dev,     DEV_PLUG,   entry->device_id); break;
+            case DEV_VALVE:  dev_setup(&vortexValves[vortexValveCount++].status,   DEV_VALVE,  entry->device_id); break;
+            case DEV_SENSOR: dev_setup(&vortexSensors[vortexSensorCount++].status, DEV_SENSOR, entry->device_id); break;
+            case DEV_PLUG:   dev_setup(&vortexPlugs[vortexPlugCount++].status,     DEV_PLUG,   entry->device_id); break;
             default:         ESP_LOGW(TAG, "  %s has an unknown type, skipped", entry->device_id); break;
         }
     }
@@ -201,7 +209,7 @@ int vortex_dev_count(void)
     return s_all_count;
 }
 
-Vortex_Dev *vortex_dev_get(int index)
+Vortex_DevStatus *vortex_dev_get(int index)
 {
     return (index >= 0 && index < s_all_count) ? s_all[index] : NULL;
 }
@@ -209,7 +217,7 @@ Vortex_Dev *vortex_dev_get(int index)
 /**
  * @brief Device with this id (any type), NULL if not expected on this hub
  */
-Vortex_Dev *vortex_dev_find(const char *device_id)
+Vortex_DevStatus *vortex_dev_find(const char *device_id)
 {
     for (int i = 0; i < s_all_count; i++) {
         if (strcmp(s_all[i]->device_id, device_id) == 0) {
@@ -225,7 +233,7 @@ Vortex_Dev *vortex_dev_find(const char *device_id)
  * @param sub_out  gets <sub> ("state_data", "cmd_data", ...)
  * @return NULL if the topic is not for a device expected on this hub
  */
-Vortex_Dev *vortex_dev_from_topic(const char *topic, char *sub_out, size_t sub_size)
+Vortex_DevStatus *vortex_dev_from_topic(const char *topic, char *sub_out, size_t sub_size)
 {
     char copy[128];
     char *save = NULL;
@@ -241,7 +249,7 @@ Vortex_Dev *vortex_dev_from_topic(const char *topic, char *sub_out, size_t sub_s
         return NULL;
     }
 
-    Vortex_Dev *dev = vortex_dev_find(id);
+    Vortex_DevStatus *dev = vortex_dev_find(id);
     if (dev == NULL || strcmp(type, vortex_dev_type_topic(dev->type)) != 0) {
         return NULL;                                // not ours, or wrong type for this id
     }
@@ -257,9 +265,69 @@ Vortex_Dev *vortex_dev_from_topic(const char *topic, char *sub_out, size_t sub_s
  *==============================================================*/
 
 /**
- * @brief Message from the device (status / state_data / error) -> its variables
+ * @brief The log part of any device object
  */
-void vortex_dev_save_device_msg(Vortex_Dev *dev, const char *sub, const char *json, int len)
+static Vortex_DevLogs *dev_log_of(Vortex_DevStatus *dev)
+{
+    switch (dev->type) {
+        case DEV_VALVE:  return &((Vortex_VA *)dev)->log;
+        case DEV_SENSOR: return &((Vortex_SU *)dev)->log;
+        case DEV_PLUG:   return &((Vortex_SP *)dev)->log;
+        default:         return NULL;
+    }
+}
+
+/**
+ * @brief status -> .status (same for every type)
+ */
+static void save_status(Vortex_DevStatus *dev, const cJSON *root)
+{
+    dev_json_string(root, "timestamp",   dev->timestamp,   sizeof(dev->timestamp));
+    dev_json_string(root, "bin_version", dev->bin_version, sizeof(dev->bin_version));
+}
+
+/**
+ * @brief state_data -> .state of the right type
+ */
+static void save_state(Vortex_DevStatus *dev, const cJSON *root)
+{
+    switch (dev->type) {
+        case DEV_VALVE:  va_save_state((Vortex_VA *)dev, root); break;
+        case DEV_SENSOR: su_save_state((Vortex_SU *)dev, root); break;
+        case DEV_PLUG:   sp_save_state((Vortex_SP *)dev, root); break;
+        default: break;
+    }
+}
+
+/**
+ * @brief cmd_data -> .cmd of the right type
+ */
+static void save_cmd(Vortex_DevStatus *dev, const cJSON *root)
+{
+    switch (dev->type) {
+        case DEV_VALVE:  va_save_cmd((Vortex_VA *)dev, root); break;
+        case DEV_SENSOR: su_save_cmd((Vortex_SU *)dev, root); break;
+        case DEV_PLUG:   sp_save_cmd((Vortex_SP *)dev, root); break;
+        default: break;
+    }
+}
+
+/**
+ * @brief control_data -> .control (valve and plug; the sensor unit has none)
+ */
+static void save_control(Vortex_DevStatus *dev, const cJSON *root)
+{
+    switch (dev->type) {
+        case DEV_VALVE:  va_save_control((Vortex_VA *)dev, root); break;
+        case DEV_PLUG:   sp_save_control((Vortex_SP *)dev, root); break;
+        default: break;
+    }
+}
+
+/**
+ * @brief Message from the device (status / state_data / error) -> its part of the object
+ */
+void vortex_dev_save_device_msg(Vortex_DevStatus *dev, const char *sub, const char *json, int len)
 {
     cJSON *root = cJSON_ParseWithLength(json, len);
     if (root == NULL) {
@@ -269,17 +337,18 @@ void vortex_dev_save_device_msg(Vortex_Dev *dev, const char *sub, const char *js
 
     xSemaphoreTake(dev->mutex, portMAX_DELAY);
 
+    /*----------------- 1. Topic -> its own struct -----------------*/
     if (strcmp(sub, "status") == 0) {
-        dev_json_string(root, "bin_version", dev->bin_version, sizeof(dev->bin_version));
+        save_status(dev, root);
+    }
+    else if (strcmp(sub, "state_data") == 0) {
+        save_state(dev, root);
+    }
+    else if (strcmp(sub, "error") == 0) {
+        dev_log_save(dev_log_of(dev), root);
     }
 
-    switch (dev->type) {
-        case DEV_VALVE:  va_save_device_msg((Vortex_VA *)dev, sub, root); break;
-        case DEV_SENSOR: su_save_device_msg((Vortex_SU *)dev, sub, root); break;
-        case DEV_PLUG:   sp_save_device_msg((Vortex_SP *)dev, sub, root); break;
-        default: break;
-    }
-
+    /*----------------- 2. Any message = device is alive -----------------*/
     if (!dev->online) {
         ESP_LOGI(TAG, "%s %s ONLINE", vortex_dev_type_name(dev->type), dev->device_id);
     }
@@ -291,9 +360,9 @@ void vortex_dev_save_device_msg(Vortex_Dev *dev, const char *sub, const char *js
 }
 
 /**
- * @brief Message from the server (cmd_data / control_data) -> its variables
+ * @brief Message from the server (cmd_data / control_data) -> its part of the object
  */
-void vortex_dev_save_server_msg(Vortex_Dev *dev, const char *sub, const char *json, int len)
+void vortex_dev_save_server_msg(Vortex_DevStatus *dev, const char *sub, const char *json, int len)
 {
     cJSON *root = cJSON_ParseWithLength(json, len);
     if (root == NULL) {
@@ -303,11 +372,11 @@ void vortex_dev_save_server_msg(Vortex_Dev *dev, const char *sub, const char *js
 
     xSemaphoreTake(dev->mutex, portMAX_DELAY);
 
-    switch (dev->type) {
-        case DEV_VALVE:  va_save_server_msg((Vortex_VA *)dev, sub, root); break;
-        case DEV_SENSOR: su_save_server_msg((Vortex_SU *)dev, sub, root); break;
-        case DEV_PLUG:   sp_save_server_msg((Vortex_SP *)dev, sub, root); break;
-        default: break;
+    if (strcmp(sub, "cmd_data") == 0) {
+        save_cmd(dev, root);
+    }
+    else if (strcmp(sub, "control_data") == 0) {
+        save_control(dev, root);
     }
 
     xSemaphoreGive(dev->mutex);
@@ -328,7 +397,7 @@ void vortex_dev_check_timeouts(int timeout_s)
     int64_t now = esp_timer_get_time() / 1000;
 
     for (int i = 0; i < s_all_count; i++) {
-        Vortex_Dev *dev = s_all[i];
+        Vortex_DevStatus *dev = s_all[i];
 
         xSemaphoreTake(dev->mutex, portMAX_DELAY);
         if (dev->online && (now - dev->last_seen_ms) > (int64_t)timeout_s * 1000) {
@@ -356,7 +425,7 @@ void vortex_dev_print_all(void)
     int64_t now = esp_timer_get_time() / 1000;
 
     for (int i = 0; i < s_all_count; i++) {
-        Vortex_Dev *dev = s_all[i];
+        Vortex_DevStatus *dev = s_all[i];
         char detail[96] = "";
 
         xSemaphoreTake(dev->mutex, portMAX_DELAY);
@@ -374,6 +443,11 @@ void vortex_dev_print_all(void)
             ESP_LOGI(TAG, "  %-6s %-14s %-7s last %llds ago  %s",
                      vortex_dev_type_name(dev->type), dev->device_id, dev->online ? "ONLINE" : "OFFLINE",
                      (long long)((now - dev->last_seen_ms) / 1000), detail);
+        }
+
+        const Vortex_DevLogs *log = dev_log_of(dev);
+        if (log != NULL && log->msg[0] != '\0') {
+            ESP_LOGI(TAG, "         last log [%s] %s", log->level, log->msg);
         }
 
         xSemaphoreGive(dev->mutex);
