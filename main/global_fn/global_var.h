@@ -67,6 +67,7 @@ typedef struct {
     char              timestamp[32];
     char              device_id[DEVICE_ID_LEN];
     bool              online;
+    int64_t           last_seen_ms; 
     char              bin_version[16];              // from status
     char              topic_base[TOPIC_BASE_LEN];   // built at boot from type + id
     SemaphoreHandle_t mutex;                        // guards the whole device object
@@ -107,7 +108,7 @@ typedef struct {
     bool  set_angle;
     int   angle;
     char  ota_version[16];
-    char  ota_url[16];
+    char  ota_url[128];
 } VA_CmdData;
 
 // From the server control_data
@@ -171,7 +172,7 @@ typedef struct {
 typedef struct {
     char  timestamp[32];
     char  ota_version[16];
-    char  ota_url[16];
+    char  ota_url[128];
 } SU_CmdData;
 
 typedef struct {
@@ -215,17 +216,23 @@ typedef struct {
     SetData_Plug base_A;
     SetData_Plug base_B;
     char  ota_version[16];
-    char  ota_url[16];
+    char  ota_url[128];
 } SP_CmdData;
 
 // From the server control_data
 typedef struct {
-    char         timestamp[32];
-    ScheduleInfo schedule_info[10];
-    int          schedule_count;
-    SensorRule   sensor_rules[10];
-    int          sensor_rule_count;
-    SensorData   sensor_data;
+    char day[16];
+    char on[10];
+    char off[10]; 
+    char step[16];
+} ScheduleInfo_Plug;
+typedef struct {
+    char                timestamp[32];
+    ScheduleInfo_Plug   schedule_info[10];
+    int                 schedule_count;
+    SensorRule          sensor_rules[10];
+    int                 sensor_rule_count;
+    SensorData          sensor_data;
 } ControlData_Plug;
 
 typedef struct {
