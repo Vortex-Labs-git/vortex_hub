@@ -7,6 +7,5 @@
 
 esp_err_t device_storage_load(void);
 esp_err_t device_storage_save(void);
-void      device_storage_restore_default(void);
 
 #endif /* DEVICE_STORAGE_H */
