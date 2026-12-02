@@ -52,7 +52,7 @@ static void subscribe_devices(void)
     char topic[96];
 
     for (int i = 0; i < vortex_dev_count(); i++) {
-        Vortex_Dev *dev = vortex_dev_get(i);
+        Vortex_DevStatus *dev = vortex_dev_get(i); 
 
         snprintf(topic, sizeof(topic), "%s/cmd_data", dev->topic_base);
         esp_mqtt_client_subscribe(s_client, topic, 1);

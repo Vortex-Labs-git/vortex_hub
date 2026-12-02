@@ -139,7 +139,7 @@ void mqtt_bridge_from_server(const char *topic, const char *data, int len)
 static void route_up(const bridge_msg_t *msg)
 {
     char sub[24];
-    Vortex_Dev *dev = vortex_dev_from_topic(msg->topic, sub, sizeof(sub));
+    Vortex_DevStatus *dev = vortex_dev_from_topic(msg->topic, sub, sizeof(sub)); 
 
     if (dev == NULL || !is_up_topic(sub)) {
         return;                                 // not ours, or our own down message
@@ -156,7 +156,7 @@ static void route_up(const bridge_msg_t *msg)
 static void route_down(const bridge_msg_t *msg)
 {
     char sub[24];
-    Vortex_Dev *dev = vortex_dev_from_topic(msg->topic, sub, sizeof(sub));
+    Vortex_DevStatus *dev = vortex_dev_from_topic(msg->topic, sub, sizeof(sub));  
 
     if (dev == NULL || !is_down_topic(sub)) {
         return;

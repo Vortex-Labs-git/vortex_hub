@@ -10,6 +10,7 @@ idf_component_register(SRCS
                             "device_fn/vortex_va.c"
                             "device_fn/vortex_su.c"
                             "device_fn/vortex_sp.c"
+                            "device_fn/vortex_log.c"
                             "mqtt_fn/mqtt_bridge.c"
                             "mqtt_fn/cloud_client.c"
                             "mqtt_fn/local_client.c"

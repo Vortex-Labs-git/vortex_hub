@@ -7,6 +7,8 @@
 #include "cJSON.h"
 #include "global_fn/global_var.h"
 
+#define ARRAY_LEN(a)    ((int)(sizeof(a) / sizeof((a)[0])))     // entries in a fixed array
+
 
 /* Setup (boot) */
 void              vortex_dev_init_all(void);

@@ -6,7 +6,6 @@
 #include "cJSON.h"
 #include "global_fn/global_var.h"
 
-#define ARRAY_LEN(a)    ((int)(sizeof(a) / sizeof((a)[0])))     // entries in a fixed array
 
 /* One function per topic. Called by vortex_dev with the device mutex held */
 void va_save_state(Vortex_VA *va, const cJSON *root);       // state_data   -> va->state

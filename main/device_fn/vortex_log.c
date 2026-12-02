@@ -28,8 +28,14 @@ void dev_log_save(Vortex_DevLogs *log, const cJSON *root)
 
     const cJSON *msg = cJSON_GetObjectItem(root, "msg");
 
+    if (!cJSON_IsString(msg)) {
+        /* Old firmware: {"error":"..."} ("" = no error), no "msg" / "level" */
+        dev_json_string(root, "error", log->msg, sizeof(log->msg));
+        strlcpy(log->level, log->msg[0] ? "error" : "", sizeof(log->level));
+        return;
+    }
+
     strlcpy(log->msg, msg->valuestring, sizeof(log->msg));
     strlcpy(log->level, "info", sizeof(log->level));
     dev_json_string(root, "level", log->level, sizeof(log->level));
-
 }

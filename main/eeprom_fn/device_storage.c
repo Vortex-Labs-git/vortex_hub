@@ -55,8 +55,8 @@ esp_err_t device_storage_load(void)
     }
 
     if (err != ESP_OK || size != sizeof(HubDeviceList) || hubDeviceList.count > HUB_MAX_DEVICES) {
-        ESP_LOGW(TAG_DEV, "No stored device list, using defaults");
-        // device_storage_restore_default();
+        ESP_LOGW(TAG_DEV, "No stored device list (or old format): starting with no devices");
+        memset(&hubDeviceList, 0, sizeof(HubDeviceList));
         return ESP_OK;
     }
 
