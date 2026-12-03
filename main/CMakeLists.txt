@@ -17,10 +17,17 @@ idf_component_register(SRCS
                             "web_fn/web_server.c"
                             "web_fn/web_events.c"
                             "web_fn/web_json.c"
+                            "hub_fn/mqtt_client_fn.c"
+                            "hub_fn/mqtt_state_fn.c"
+                            "log_fn/device_log.c"
+                            "log_fn/log_task.c"
+                            "ota_fn/ota_update_fn.c"
+                            "time_fn/time_func.c"
                         INCLUDE_DIRS
                             "."
                         EMBED_TXTFILES
                             "mqtt_fn/ca_cert.pem"
+                            "ota_fn/ota_ca_cert.pem"
                             "web_fn/index.html"
                         REQUIRES
                             esp_wifi

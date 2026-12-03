@@ -37,6 +37,10 @@
 #include "mqtt_fn/local_client.h"
 #include "mqtt_fn/cloud_client.h"
 #include "web_fn/web_server.h"
+#include "hub_fn/mqtt_client_fn.h"
+#include "log_fn/device_log.h"
+#include "log_fn/log_task.h"
+#include "time_fn/time_func.h"
 
 
 #define STATUS_PERIOD_MS    30000
@@ -58,6 +62,9 @@ void app_main(void)
         ret = nvs_flash_init();
     }
     ESP_ERROR_CHECK(ret);
+
+    device_log_init();                  // hub log: restart reason + logs kept from before the restart
+    time_module_init();                 // timezone + time from the DS3231 (SNTP when the router connects)
 
     ESP_ERROR_CHECK(esp_netif_init());
     ESP_ERROR_CHECK(esp_event_loop_create_default());
@@ -85,8 +92,11 @@ void app_main(void)
 
     mqtt_bridge_start();
     local_broker_start();
+
     local_client_start();
+    start_mqtt_client();                // the hub's own topics + 5 s publish (before the server client subscribes)
     cloud_client_start();
+    log_task_start();                   // sends the hub log on .../error
 
     web_server_start();
 
