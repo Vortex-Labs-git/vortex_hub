@@ -64,6 +64,27 @@ menu "Vortex Hub"
             default 30
 
     endmenu
+    
+
+    menu "Web UI (http://192.168.4.1)"
+
+        config HUB_WEB_UI
+            bool "Hub web page + WebSocket"
+            default y
+            select HTTPD_WS_SUPPORT
+            help
+                Page at "/" and WebSocket at "/ws". Turns on the
+                ESP-IDF WebSocket support it needs.
+
+        config HUB_WS_PASSKEY
+            string "WebSocket passkey"
+            default "12345"
+            help
+                Same idea as the valve / sensor unit passkey. The page
+                must send it before the hub gives any data.
+
+    endmenu
+
 
 
     menu "Server"

@@ -14,10 +14,14 @@ idf_component_register(SRCS
                             "mqtt_fn/mqtt_bridge.c"
                             "mqtt_fn/cloud_client.c"
                             "mqtt_fn/local_client.c"
+                            "web_fn/web_server.c"
+                            "web_fn/web_events.c"
+                            "web_fn/web_json.c"
                         INCLUDE_DIRS
                             "."
                         EMBED_TXTFILES
                             "mqtt_fn/ca_cert.pem"
+                            "web_fn/index.html"
                         REQUIRES
                             esp_wifi
                             esp_netif
@@ -26,4 +30,6 @@ idf_component_register(SRCS
                             nvs_flash
                             mqtt
                             json
+                            esp_http_server
+                            esp_app_format
                             )

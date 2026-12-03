@@ -1,0 +1,494 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Vortex Hub</title>
+<style>
+/* No internet on the hub Wi-Fi: system fonts only, nothing loaded from outside.
+   Same look as the valve / sensor unit pages. */
+:root{
+  --scr:#131A1E; --c1:#1B242A; --c2:#232F36; --line:#2E3D45;
+  --fg:#E8EEF0; --fg2:#8FA1A8;
+  --copper:#C87F4A; --patina:#3FA796; --rust:#DD6152; --amber:#D9A441;
+  --r:14px;
+  --ui:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
+  --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,"Roboto Mono",monospace;
+  color-scheme:dark;
+}
+*{box-sizing:border-box}
+html,body{background:var(--scr)}
+body{margin:0;color:var(--fg);font:15px/1.55 var(--ui);-webkit-font-smoothing:antialiased}
+[hidden]{display:none!important}
+button{font-family:var(--ui)}
+button:focus-visible,input:focus-visible{outline:2px solid var(--copper);outline-offset:2px}
+
+/* ---------- chrome ---------- */
+header{position:sticky;top:0;z-index:5;background:var(--scr);border-bottom:1px solid var(--line);
+  padding:12px max(14px,env(safe-area-inset-right)) 12px max(14px,env(safe-area-inset-left));display:flex;align-items:center;gap:9px}
+#back{width:28px;height:28px;flex:none;border-radius:8px;border:1px solid var(--line);background:var(--c1);color:var(--fg);
+  display:grid;place-items:center;font-size:16px;line-height:1;cursor:pointer;padding:0}
+h1{margin:0;font-size:16px;font-weight:600;flex:1;letter-spacing:-.01em}
+#hdot{width:8px;height:8px;border-radius:50%;background:var(--fg2);flex:none}
+#hdot.on{background:var(--patina)}
+#hid{font-family:var(--mono);font-size:10px;color:var(--fg2)}
+main{max-width:520px;margin:0 auto;padding:14px max(14px,env(safe-area-inset-right)) 28px max(14px,env(safe-area-inset-left));
+  display:flex;flex-direction:column;gap:14px}
+
+/* ---------- cards ---------- */
+.card{background:var(--c1);border:1px solid var(--line);border-radius:var(--r);padding:14px;display:flex;flex-direction:column;gap:12px;min-width:0}
+.ttl{margin:0;font-family:var(--mono);font-size:10px;letter-spacing:.15em;text-transform:uppercase;color:var(--fg2);font-weight:400;
+  display:flex;justify-content:space-between;gap:8px}
+.ttl b{font-weight:400;color:var(--fg)}
+
+/* ---------- banners ---------- */
+.banner{display:flex;gap:10px;align-items:flex-start;padding:12px;border-radius:11px;background:rgba(217,164,65,.10);
+  border:1px solid rgba(217,164,65,.4);font-size:13px}
+.banner .i{color:var(--amber);font-weight:700;font-family:var(--mono)}
+.banner code{font-family:var(--mono);font-size:12px;color:var(--amber)}
+.banner.lost{background:rgba(221,97,82,.10);border-color:rgba(221,97,82,.4)}
+.banner.lost .i{color:var(--rust)}
+
+/* ---------- hub status ---------- */
+.kv{display:grid;grid-template-columns:auto 1fr;gap:8px 14px;font-size:13px;align-items:baseline;margin:0}
+.kv dt{color:var(--fg2);font-size:12px}
+.kv dd{margin:0;display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 8px;min-width:0}
+.kv .m{font-family:var(--mono);font-size:12px;color:var(--fg2);overflow-wrap:anywhere}
+.st{display:inline-flex;align-items:center;gap:6px;font-weight:600;color:var(--fg2)}
+.st::before{content:"";width:7px;height:7px;border-radius:50%;background:var(--fg2)}
+.st.ok{color:var(--patina)} .st.ok::before{background:var(--patina)}
+.st.bad{color:var(--rust)} .st.bad::before{background:var(--rust)}
+
+/* ---------- device rows ---------- */
+.devs{display:flex;flex-direction:column;gap:8px}
+.empty{font-size:13px;color:var(--fg2);padding:6px 2px}
+.dev{display:grid;grid-template-columns:34px 1fr auto;gap:11px;align-items:center;padding:11px;border-radius:11px;
+  background:var(--c2);border-left:3px solid var(--fg2)}
+.dev.on{border-left-color:var(--patina)}
+.dev .ico{width:34px;height:34px;border-radius:9px;background:var(--scr);border:1px solid var(--line);display:grid;place-items:center;
+  font-family:var(--mono);font-size:11px;font-weight:600;color:var(--copper)}
+.dev .txt{min-width:0;display:flex;flex-direction:column;gap:1px}
+.dev .nm{font-size:14px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dev .id{font-family:var(--mono);font-size:11px;color:var(--fg2);font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.dev .rt{display:flex;flex-direction:column;align-items:flex-end;gap:3px}
+.pill{font-size:10.5px;font-weight:600;letter-spacing:.05em;text-transform:uppercase;padding:2px 8px;border-radius:100px;
+  background:rgba(143,161,168,.14);color:var(--fg2);border:1px solid var(--line)}
+.pill.on{background:rgba(63,167,150,.16);color:var(--patina);border-color:rgba(63,167,150,.4)}
+.seen{font-family:var(--mono);font-size:10.5px;color:var(--fg2);font-variant-numeric:tabular-nums}
+.rm{border:1px solid rgba(221,97,82,.45);background:transparent;color:var(--rust);font:600 12px var(--ui);padding:6px 10px;border-radius:8px;cursor:pointer}
+
+/* ---------- nav ---------- */
+.nav{display:flex;flex-direction:column;gap:9px}
+.navbtn{display:flex;align-items:center;gap:11px;background:var(--c1);border:1px solid var(--line);border-radius:var(--r);
+  padding:14px;cursor:pointer;color:var(--fg);text-align:left;width:100%}
+.navbtn .ico{width:34px;height:34px;flex:none;border-radius:9px;background:var(--c2);border:1px solid var(--line);
+  display:grid;place-items:center;font-family:var(--mono);font-size:12px;color:var(--copper)}
+.navbtn .txt{flex:1;display:flex;flex-direction:column}
+.navbtn .txt b{font-size:14px;font-weight:600}
+.navbtn .txt span{font-size:11.5px;color:var(--fg2)}
+.navbtn .arw{color:var(--fg2);font-size:17px}
+
+/* ---------- forms ---------- */
+.field{display:flex;flex-direction:column;gap:5px}
+.field label{font-size:11px;color:var(--fg2);font-family:var(--mono);letter-spacing:.08em;text-transform:uppercase}
+.inp{background:var(--scr);border:1px solid var(--line);border-radius:9px;padding:11px 12px;color:var(--fg);font:15px var(--ui);width:100%;min-width:0}
+.inp.mono{font-family:var(--mono);font-variant-numeric:tabular-nums;letter-spacing:.04em}
+.inp[readonly]{color:var(--fg2);border-style:dashed}
+.big{font-size:26px;letter-spacing:.35em;text-align:center}
+.hint{font-size:11.5px;color:var(--fg2)}
+.err{font-size:12px;color:var(--rust)}
+.warn{font-size:12px;color:var(--amber)}
+.row{display:flex;gap:8px}
+.row .inp{flex:1}
+.seg{display:grid;grid-template-columns:repeat(3,1fr);gap:3px;background:var(--scr);border:1px solid var(--line);border-radius:10px;padding:3px}
+.seg button{border:0;background:transparent;color:var(--fg2);font:600 13px var(--ui);padding:8px 4px;border-radius:7px;cursor:pointer}
+.seg button[aria-selected="true"]{background:var(--copper);color:#12181A}
+.btn{border:1px solid var(--line);background:var(--c2);color:var(--fg);font:600 14px var(--ui);padding:12px 10px;border-radius:10px;
+  cursor:pointer;display:flex;align-items:center;justify-content:center;gap:7px;width:100%}
+.btn.slim{width:auto;padding-inline:15px}
+.btn.prime{background:var(--copper);border-color:var(--copper);color:#12181A}
+.btn.danger{background:var(--rust);border-color:var(--rust);color:#160B0A}
+.btn:disabled{opacity:.4;cursor:not-allowed}
+.confirm{display:flex;flex-direction:column;gap:9px;padding:12px;border-radius:11px;background:var(--c2);border:1px solid var(--line)}
+.confirm p{margin:0;font-size:13px}
+.pair{display:grid;grid-template-columns:1fr 1fr;gap:9px}
+
+/* ---------- toast ---------- */
+#toast{position:fixed;left:50%;bottom:calc(18px + env(safe-area-inset-bottom));transform:translateX(-50%);background:var(--fg);color:var(--scr);
+  font:600 13px var(--ui);padding:9px 14px;border-radius:9px;z-index:20;max-width:calc(100% - 32px)}
+</style>
+</head>
+<body>
+
+<header>
+  <button id="back" aria-label="Back" hidden>‹</button>
+  <span id="hdot"></span>
+  <h1 id="title">Vortex Hub</h1>
+  <span id="hid"></span>
+</header>
+
+<!-- ================= CONNECTING / SIGN IN ================= -->
+<main id="v-signin">
+  <div class="banner lost" id="lostSign" hidden><span class="i">!</span><span>No connection to the hub. Retrying…</span></div>
+  <section class="card">
+    <h2 class="ttl">Connect to hub</h2>
+    <div class="field">
+      <label for="pk">Passkey</label>
+      <input class="inp mono big" id="pk" inputmode="numeric" maxlength="16" autocomplete="off" placeholder="•••••">
+    </div>
+    <span class="err" id="pkErr" hidden></span>
+    <button class="btn prime" id="pkGo">Connect</button>
+    <span class="hint">Use the same passkey as the Vortex app.</span>
+  </section>
+</main>
+
+<!-- ================= HOME ================= -->
+<main id="v-home" hidden>
+  <div class="banner lost" id="lost" hidden><span class="i">!</span><span id="lostTxt">Lost connection to the hub. Reconnecting…</span></div>
+  <div class="banner" id="roBanner" hidden>
+    <span class="i">i</span>
+    <span>View only. You opened the hub through the router. To add devices or change Wi-Fi, join <code id="roSsid"></code> and open <code>192.168.4.1</code>.</span>
+  </div>
+
+  <section class="card">
+    <h2 class="ttl">Hub</h2>
+    <dl class="kv">
+      <dt>Router</dt><dd><span class="st" id="rSt">–</span><span class="m" id="rInfo"></span></dd>
+      <dt>Server</dt><dd><span class="st" id="sSt">–</span><span class="m" id="sInfo"></span></dd>
+      <dt>Hub Wi-Fi</dt><dd><span id="apName"></span><span class="m" id="apInfo"></span></dd>
+      <dt>Running</dt><dd><span class="m" id="uptime"></span><span class="m" id="fw"></span></dd>
+    </dl>
+  </section>
+
+  <section class="card">
+    <h2 class="ttl">Devices <b id="onlineCount"></b></h2>
+    <div class="devs" id="homeDevs"></div>
+  </section>
+
+  <div class="nav" id="homeNav">
+    <button class="navbtn" data-go="devices">
+      <span class="ico">+/−</span>
+      <span class="txt"><b>Devices</b><span>Add or remove valves, sensor units and plugs</span></span>
+      <span class="arw">›</span>
+    </button>
+    <button class="navbtn" data-go="wifi">
+      <span class="ico">((·))</span>
+      <span class="txt"><b>Wi-Fi</b><span>Router and hub Wi-Fi password</span></span>
+      <span class="arw">›</span>
+    </button>
+  </div>
+</main>
+
+<!-- ================= DEVICES ================= -->
+<main id="v-devices" hidden>
+  <section class="card">
+    <h2 class="ttl">Devices on this hub <b id="devCount"></b></h2>
+    <div class="devs" id="editDevs"></div>
+  </section>
+
+  <section class="card">
+    <h2 class="ttl">Add device</h2>
+    <div class="seg" role="tablist" id="addType">
+      <button role="tab" data-type="valve" aria-selected="true">Valve</button>
+      <button role="tab" data-type="sensor" aria-selected="false">Sensor unit</button>
+      <button role="tab" data-type="plug" aria-selected="false">Plug</button>
+    </div>
+    <div class="field">
+      <label for="addId">Device ID</label>
+      <div class="row">
+        <input class="inp mono" id="addId" autocomplete="off" autocapitalize="characters" placeholder="VA202611302">
+        <button class="btn slim" id="addBtn">Add</button>
+      </div>
+      <span class="hint" id="addHint"></span>
+      <span class="warn" id="addWarn" hidden></span>
+      <span class="err" id="addErr" hidden></span>
+    </div>
+  </section>
+
+  <section class="card">
+    <button class="btn prime" id="saveDevs" disabled>Save and restart hub</button>
+    <div class="confirm" id="devConfirm" hidden>
+      <p>The hub restarts to load the new list. Devices reconnect within about 30 seconds.</p>
+      <div class="pair"><button class="btn" data-cancel>Cancel</button><button class="btn danger" id="devGo">Restart now</button></div>
+    </div>
+    <span class="err" id="devErr" hidden></span>
+  </section>
+</main>
+
+<!-- ================= WI-FI ================= -->
+<main id="v-wifi" hidden>
+  <section class="card">
+    <h2 class="ttl">Router (internet)</h2>
+    <div class="field"><label for="rSsid">Network name</label><input class="inp" id="rSsid" maxlength="31" autocomplete="off"></div>
+    <div class="field"><label for="rPass">Password</label>
+      <div class="row"><input class="inp" id="rPass" type="password" maxlength="63" placeholder="Unchanged" autocomplete="off">
+        <button class="btn slim" data-show="rPass">Show</button></div>
+    </div>
+    <span class="hint">Passwords are never sent back to this page: leave the box empty to keep the current one. For a new network, type its password. Leave the name empty to run the hub without internet.</span>
+  </section>
+
+  <section class="card">
+    <h2 class="ttl">Hub Wi-Fi (devices join this)</h2>
+    <div class="field"><label for="apSsid">Network name</label><input class="inp mono" id="apSsid" readonly></div>
+    <div class="field"><label for="apPass">Password</label>
+      <div class="row"><input class="inp" id="apPass" type="password" maxlength="63" placeholder="Unchanged" autocomplete="off">
+        <button class="btn slim" data-show="apPass">Show</button></div>
+      <span class="hint">Leave empty to keep it. A new one needs at least 8 characters, and every device on the hub must then use it.</span>
+    </div>
+  </section>
+
+  <section class="card">
+    <button class="btn prime" id="saveWifi">Save and restart hub</button>
+    <div class="confirm" id="wifiConfirm" hidden>
+      <p>The hub restarts with the new Wi-Fi settings. If you changed the hub password, reconnect your phone with it.</p>
+      <div class="pair"><button class="btn" data-cancel>Cancel</button><button class="btn danger" id="wifiGo">Restart now</button></div>
+    </div>
+    <span class="err" id="wifiErr" hidden></span>
+  </section>
+</main>
+
+<div id="toast" hidden></div>
+
+<script>
+(function () {
+  "use strict";
+
+  var TYPES = {
+    valve:  { code: "VA", label: "Valve",       hint: "Printed on the valve. Starts with VA." },
+    sensor: { code: "SU", label: "Sensor unit", hint: "Printed on the sensor unit. Starts with SU." },
+    plug:   { code: "SP", label: "Plug",        hint: "Printed on the plug. Starts with SP." }
+  };
+  var POLL_MS = 2000, RETRY_MS = 2000, KEY_STORE = "vx_hub_key";
+
+  var ws = null, authed = false, viewOnly = false, maxDevices = 15;
+  var hub = null, devices = [], edit = null, view = "signin", addType = "valve", warnedId = "";
+  var pollTimer = null, restarting = false;
+
+  function $(id) { return document.getElementById(id); }
+  function load() { try { return sessionStorage.getItem(KEY_STORE) || ""; } catch (e) { return ""; } }
+  function save(k) { try { k ? sessionStorage.setItem(KEY_STORE, k) : sessionStorage.removeItem(KEY_STORE); } catch (e) {} }
+  var key = load();
+
+  /*===================== WebSocket =====================*/
+  function send(obj) { if (ws && ws.readyState === 1) ws.send(JSON.stringify(obj)); }
+
+  function connect() {
+    ws = new WebSocket("ws://" + location.host + "/ws");
+    ws.onopen = function () {
+      setLost(false);
+      if (key) send({ event: "request_hub_info", passkey: key });
+      else show("signin");
+    };
+    ws.onmessage = function (e) {
+      var msg; try { msg = JSON.parse(e.data); } catch (x) { return; }
+      handle(msg);
+    };
+    ws.onclose = function () {
+      authed = false; stopPoll(); setLost(true);
+      setTimeout(connect, RETRY_MS);
+    };
+  }
+
+  function startPoll() { stopPoll(); send({ event: "hub_basic_info" }); pollTimer = setInterval(function () { send({ event: "hub_basic_info" }); }, POLL_MS); }
+  function stopPoll() { if (pollTimer) clearInterval(pollTimer); pollTimer = null; }
+
+  function handle(msg) {
+    switch (msg.event) {
+      case "hub_info":
+        authed = true; restarting = false; viewOnly = !!msg.view_only; maxDevices = msg.max_devices || 15;
+        save(key);
+        $("hid").textContent = msg.hub_id || "";
+        $("fw").textContent = msg.firmware ? "firmware " + msg.firmware : "";
+        $("roSsid").textContent = msg.ap_ssid || "the hub Wi-Fi";
+        $("roBanner").hidden = !viewOnly;
+        $("homeNav").hidden = viewOnly;
+        $("pkErr").hidden = true;
+        startPoll();
+        if (view === "signin" || viewOnly) show("home");
+        break;
+
+      case "auth_required":
+        authed = false; stopPoll();
+        if (key) { $("pkErr").textContent = msg.message || "Wrong passkey."; $("pkErr").hidden = false; }
+        key = ""; save("");
+        show("signin");
+        break;
+
+      case "hub_basic_info":
+        hub = msg.hub || null; devices = msg.devices || [];
+        if (view === "home") renderHome();
+        break;
+
+      case "set_result":
+        if (msg.success) {
+          toast(msg.message || "Saved.");
+          if (msg.restarting) { restarting = true; show("home"); setLost(true); }
+        } else {
+          var err = view === "wifi" ? $("wifiErr") : $("devErr");
+          err.textContent = msg.message || "Not saved."; err.hidden = false;
+          document.querySelectorAll(".confirm").forEach(function (c) { c.hidden = true; });
+        }
+        break;
+    }
+  }
+
+  function setLost(lost) {
+    $("hdot").className = lost ? "" : "on";
+    $("lost").hidden = !lost; $("lostSign").hidden = !lost || !!key;
+    $("lostTxt").textContent = restarting ? "The hub is restarting. Reconnecting…" : "Lost connection to the hub. Reconnecting…";
+  }
+
+  /*===================== Rendering =====================*/
+  function ago(s) {
+    if (s < 0) return "never seen";
+    if (s < 60) return s + " s ago";
+    if (s < 3600) return Math.floor(s / 60) + " min ago";
+    if (s < 86400) return Math.floor(s / 3600) + " h ago";
+    return Math.floor(s / 86400) + " d ago";
+  }
+  function uptime(s) {
+    var d = Math.floor(s / 86400), h = Math.floor(s % 86400 / 3600), m = Math.floor(s % 3600 / 60);
+    return (d ? d + " d " : "") + (d || h ? h + " h " : "") + m + " min";
+  }
+  function status(el, ok, okTxt, badTxt) { el.className = "st " + (ok ? "ok" : "bad"); el.textContent = ok ? okTxt : badTxt; }
+
+  function row(d, removable) {
+    var t = TYPES[d.type] || { code: "?", label: d.type };
+    var el = document.createElement("div");
+    el.className = "dev" + (d.online ? " on" : "");
+    var ico = document.createElement("span"); ico.className = "ico"; ico.textContent = t.code;
+    var txt = document.createElement("span"); txt.className = "txt";
+    var nm = document.createElement("span"); nm.className = "nm"; nm.textContent = d.name || t.label;
+    var id = document.createElement("span"); id.className = "id"; id.textContent = d.device_id + (d.bin_version ? "  ·  v" + d.bin_version : "");
+    txt.appendChild(nm); txt.appendChild(id);
+    var rt = document.createElement("span"); rt.className = "rt";
+    if (removable) {
+      var b = document.createElement("button"); b.className = "rm"; b.textContent = "Remove";
+      b.onclick = function () { edit = edit.filter(function (x) { return x.device_id !== d.device_id; }); renderEdit(); };
+      rt.appendChild(b);
+    } else {
+      var p = document.createElement("span"); p.className = "pill" + (d.online ? " on" : ""); p.textContent = d.online ? "Online" : "Offline";
+      var s = document.createElement("span"); s.className = "seen"; s.textContent = ago(d.last_seen_s);
+      rt.appendChild(p); rt.appendChild(s);
+    }
+    el.appendChild(ico); el.appendChild(txt); el.appendChild(rt);
+    return el;
+  }
+
+  function renderHome() {
+    if (hub) {
+      status($("rSt"), hub.router_connected, "Connected", hub.router_ssid ? "Not connected" : "Not set");
+      $("rInfo").textContent = hub.router_ssid ? hub.router_ssid + (hub.router_ip ? " · " + hub.router_ip : "") : "";
+      status($("sSt"), hub.server_connected, "Connected", "Not connected");
+      $("sInfo").textContent = (hub.server_uri || "").replace(/^mqtts?:\/\//, "");
+      $("apName").textContent = hub.ap_ssid;
+      $("apInfo").textContent = hub.clients + " joined · ch " + hub.channel;
+      $("uptime").textContent = uptime(hub.uptime_s);
+    }
+    var box = $("homeDevs"); box.innerHTML = "";
+    if (!devices.length) {
+      var e = document.createElement("div"); e.className = "empty";
+      e.textContent = viewOnly ? "No devices on this hub yet." : "No devices yet. Open Devices below to add the first one.";
+      box.appendChild(e);
+    }
+    devices.forEach(function (d) { box.appendChild(row(d, false)); });
+    var on = devices.filter(function (d) { return d.online; }).length;
+    $("onlineCount").textContent = devices.length ? on + " / " + devices.length + " online" : "";
+  }
+
+  function sameList() {
+    return JSON.stringify(edit.map(function (d) { return d.type + d.device_id; })) ===
+           JSON.stringify(devices.map(function (d) { return d.type + d.device_id; }));
+  }
+  function renderEdit() {
+    var box = $("editDevs"); box.innerHTML = "";
+    if (!edit.length) { var e = document.createElement("div"); e.className = "empty"; e.textContent = "No devices. Add one below."; box.appendChild(e); }
+    edit.forEach(function (d) { box.appendChild(row(d, true)); });
+    $("devCount").textContent = edit.length + " of " + maxDevices;
+    $("saveDevs").disabled = sameList();
+    $("devConfirm").hidden = true; $("devErr").hidden = true;
+  }
+
+  function show(v) {
+    if ((v === "devices" || v === "wifi") && viewOnly) v = "home";
+    view = v;
+    ["signin", "home", "devices", "wifi"].forEach(function (n) { $("v-" + n).hidden = (n !== v); });
+    $("back").hidden = !(v === "devices" || v === "wifi");
+    $("title").textContent = { signin: "Vortex Hub", home: "Vortex Hub", devices: "Devices", wifi: "Wi-Fi" }[v];
+    if (v === "home") renderHome();
+    if (v === "devices") { edit = devices.map(function (d) { return { type: d.type, device_id: d.device_id, name: d.name, online: d.online, bin_version: d.bin_version }; }); setType(addType); renderEdit(); }
+    if (v === "wifi") {
+      $("rSsid").value = hub ? hub.router_ssid : ""; $("rPass").value = ""; $("apPass").value = "";
+      $("apSsid").value = hub ? hub.ap_ssid : ""; $("wifiConfirm").hidden = true; $("wifiErr").hidden = true;
+    }
+    if (v === "signin") setTimeout(function () { $("pk").focus(); }, 50);
+  }
+
+  function toast(t) { var el = $("toast"); el.textContent = t; el.hidden = false; clearTimeout(toast.t); toast.t = setTimeout(function () { el.hidden = true; }, 2800); }
+
+  /*===================== Sign in =====================*/
+  $("pkGo").onclick = function () {
+    var k = $("pk").value.trim();
+    if (!k) { $("pkErr").textContent = "Enter the passkey."; $("pkErr").hidden = false; return; }
+    key = k; $("pk").value = "";
+    if (ws && ws.readyState === 1) send({ event: "request_hub_info", passkey: key });
+  };
+  $("pk").addEventListener("keydown", function (e) { if (e.key === "Enter") $("pkGo").click(); });
+
+  /*===================== Navigation =====================*/
+  document.querySelectorAll("[data-go]").forEach(function (b) { b.onclick = function () { show(b.dataset.go); }; });
+  $("back").onclick = function () { show("home"); };
+
+  /*===================== Devices =====================*/
+  function setType(t) {
+    addType = t; warnedId = "";
+    document.querySelectorAll("#addType button").forEach(function (x) { x.setAttribute("aria-selected", x.dataset.type === t); });
+    $("addId").placeholder = TYPES[t].code + "202611302"; $("addHint").textContent = TYPES[t].hint;
+    $("addErr").hidden = true; $("addWarn").hidden = true;
+  }
+  document.querySelectorAll("#addType button").forEach(function (b) { b.onclick = function () { setType(b.dataset.type); }; });
+
+  $("addBtn").onclick = function () {
+    var id = $("addId").value.trim(), t = TYPES[addType], err = $("addErr"), warn = $("addWarn");
+    err.hidden = true;
+    function fail(m) { err.textContent = m; err.hidden = false; warn.hidden = true; }
+    if (!id) return fail("Type the device ID first.");
+    if (/[\s\/#+]/.test(id) || id.length > 23) return fail("Device IDs have no spaces or / # + and at most 23 characters.");
+    if (edit.some(function (d) { return d.device_id === id; })) return fail(id + " is already on the list.");
+    if (edit.length >= maxDevices) return fail("The hub takes " + maxDevices + " devices at most. Remove one first.");
+    if (id.indexOf(t.code) !== 0 && warnedId !== id) {
+      warnedId = id;
+      warn.textContent = t.label + " IDs usually start with " + t.code + ". Check the type, or tap Add again to add it anyway.";
+      warn.hidden = false; return;
+    }
+    warn.hidden = true; warnedId = "";
+    edit.push({ type: addType, device_id: id, name: "", online: false, bin_version: "" });
+    $("addId").value = ""; renderEdit();
+  };
+  $("addId").addEventListener("keydown", function (e) { if (e.key === "Enter") $("addBtn").click(); });
+
+  $("saveDevs").onclick = function () { $("devConfirm").hidden = false; $("devErr").hidden = true; };
+  $("devGo").onclick = function () {
+    send({ event: "set_hub_devices", devices: edit.map(function (d) { return { type: d.type, device_id: d.device_id }; }) });
+  };
+
+  /*===================== Wi-Fi =====================*/
+  document.querySelectorAll("[data-show]").forEach(function (b) {
+    b.onclick = function () { var i = $(b.dataset.show), hid = i.type === "password"; i.type = hid ? "text" : "password"; b.textContent = hid ? "Hide" : "Show"; };
+  });
+  $("saveWifi").onclick = function () {
+    var ap = $("apPass").value, err = $("wifiErr");
+    if (ap.length > 0 && ap.length < 8) { err.textContent = "The hub Wi-Fi password needs at least 8 characters."; err.hidden = false; return; }
+    err.hidden = true; $("wifiConfirm").hidden = false;
+  };
+  $("wifiGo").onclick = function () {
+    send({ event: "set_hub_wifi", router_ssid: $("rSsid").value.trim(), router_pass: $("rPass").value, ap_pass: $("apPass").value });
+  };
+  document.querySelectorAll("[data-cancel]").forEach(function (b) { b.onclick = function () { b.closest(".confirm").hidden = true; }; });
+
+  setType("valve");
+  connect();
+})();
+</script>
+</body>
+</html>

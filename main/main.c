@@ -36,6 +36,7 @@
 #include "mqtt_fn/mqtt_bridge.h"
 #include "mqtt_fn/local_client.h"
 #include "mqtt_fn/cloud_client.h"
+#include "web_fn/web_server.h"
 
 
 #define STATUS_PERIOD_MS    30000
@@ -86,6 +87,8 @@ void app_main(void)
     local_broker_start();
     local_client_start();
     cloud_client_start();
+
+    web_server_start();
 
 
     /* Status line (the web UI shows the same later) */
