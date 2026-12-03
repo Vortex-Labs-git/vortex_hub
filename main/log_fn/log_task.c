@@ -12,7 +12,8 @@
 #include "esp_log.h"
 #include "cJSON.h"
 
-#include "hub_fn/hub_mqtt.h"
+#include "hub_fn/mqtt_client_fn.h"
+#include "hub_fn/mqtt_state_fn.h"
 #include "log_fn/device_log.h"
 #include "log_fn/log_task.h"
 
@@ -23,12 +24,12 @@ static const char *TAG = "LOG_TASK";
 
 
 static void log_send_pending(void) {
-    if (!hub_mqtt_connected()) return;
+    if (!mqtt_is_connected()) return;
 
     DeviceLogEntry entry;
     for (int i = 0; i < LOG_SEND_PER_CYCLE && device_log_peek(&entry); i++) {
         cJSON *json = create_hub_log(&entry);
-        bool sent = (json != NULL) && hub_mqtt_publish("error", json);
+        bool sent = (json != NULL) && mqtt_publish_message("error", json);
         cJSON_Delete(json);
 
         if (!sent) return;      /* keep it, retry next cycle */
