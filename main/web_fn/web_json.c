@@ -26,7 +26,7 @@
 #include "device_fn/vortex_dev.h"
 #include "wifi_fn/wifi_hub.h"
 #include "mqtt_fn/cloud_client.h"
-
+#include "hub_fn/mqtt_state_fn.h"
 
 
 /*===============================================================
@@ -106,13 +106,16 @@ static void add_hub(cJSON *root)
 {
     cJSON *hub = cJSON_AddObjectToObject(root, "hub");
     char router_ip[16];
+    char name[sizeof(hubCmd.device_name)];
     uint8_t channel = 0;
     wifi_second_chan_t second;
 
     wifi_hub_router_ip(router_ip, sizeof(router_ip));
+    mqtt_get_hub_name(name, sizeof(name));
     esp_wifi_get_channel(&channel, &second);
 
     cJSON_AddStringToObject(hub, "hub_id",           hubIdentity.hub_id);
+    cJSON_AddStringToObject(hub, "hub_name",         name);
     cJSON_AddStringToObject(hub, "ap_ssid",          hubIdentity.ap_ssid);
     cJSON_AddStringToObject(hub, "router_ssid",      hubWifi.router_ssid);
     cJSON_AddBoolToObject  (hub, "router_connected", wifi_hub_router_connected());
