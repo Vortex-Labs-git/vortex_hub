@@ -69,22 +69,47 @@ static int           s_retry_s          = RETRY_FIRST_S;
 /**
  * @brief Give devices the router's DNS server (they need it for the server, OTA, SNTP)
  */
-static void ap_offer_router_dns(void)
+static void ap_offer_dns(const esp_ip4_addr_t *main_dns, const esp_ip4_addr_t *backup_dns)
 {
-    esp_netif_dns_info_t dns;
-    if (esp_netif_get_dns_info(s_sta_netif, ESP_NETIF_DNS_MAIN, &dns) != ESP_OK) {
-        ESP_LOGW(TAG_AP, "Router gave no DNS server");
-        return;
-    }
-
     uint8_t offer = DHCPS_OFFER_DNS;
+    esp_netif_dns_info_t dns = { .ip.type = ESP_IPADDR_TYPE_V4 };
 
     esp_netif_dhcps_stop(s_ap_netif);
     esp_netif_dhcps_option(s_ap_netif, ESP_NETIF_OP_SET, ESP_NETIF_DOMAIN_NAME_SERVER, &offer, sizeof(offer));
-    esp_netif_set_dns_info(s_ap_netif, ESP_NETIF_DNS_MAIN, &dns);
-    esp_netif_dhcps_start(s_ap_netif);
 
-    ESP_LOGI(TAG_AP, "Devices get DNS " IPSTR, IP2STR(&dns.ip.u_addr.ip4));
+    dns.ip.u_addr.ip4 = *main_dns;
+    esp_netif_set_dns_info(s_ap_netif, ESP_NETIF_DNS_MAIN, &dns);
+    dns.ip.u_addr.ip4 = *backup_dns;
+    esp_netif_set_dns_info(s_ap_netif, ESP_NETIF_DNS_BACKUP, &dns);
+
+    esp_netif_dhcps_start(s_ap_netif);
+    ESP_LOGI(TAG_AP, "Devices get DNS " IPSTR " / " IPSTR, IP2STR(main_dns), IP2STR(backup_dns));
+}
+
+/**
+ * @brief Before the router: public DNS (works through NAT as soon as the router is up)
+ */
+static void ap_offer_public_dns(void)
+{
+    esp_ip4_addr_t main_dns   = { .addr = ESP_IP4TOADDR(8, 8, 8, 8) };
+    esp_ip4_addr_t backup_dns = { .addr = ESP_IP4TOADDR(1, 1, 1, 1) };
+
+    ap_offer_dns(&main_dns, &backup_dns);
+}
+
+/**
+ * @brief Router connected: router's DNS first, public DNS as backup
+ */
+static void ap_offer_router_dns(void)
+{
+    esp_netif_dns_info_t router;
+    esp_ip4_addr_t backup_dns = { .addr = ESP_IP4TOADDR(8, 8, 8, 8) };
+
+    if (esp_netif_get_dns_info(s_sta_netif, ESP_NETIF_DNS_MAIN, &router) != ESP_OK || router.ip.u_addr.ip4.addr == 0) {
+        ESP_LOGW(TAG_AP, "Router gave no DNS server, devices keep the public one");
+        return;
+    }
+    ap_offer_dns(&router.ip.u_addr.ip4, &backup_dns);
 }
 
 /**
@@ -178,6 +203,9 @@ static void wifi_event_handler(void *arg, esp_event_base_t event_base, int32_t e
     }
 
     /* ================= HUB WIFI (AP) EVENTS ================= */
+    else if (event_base == WIFI_EVENT && event_id == WIFI_EVENT_AP_START) {
+        ap_offer_public_dns();                  // devices that join before the router still get a working DNS
+    }
 
     else if (event_base == WIFI_EVENT && event_id == WIFI_EVENT_AP_STACONNECTED) {
         wifi_event_ap_staconnected_t *event = (wifi_event_ap_staconnected_t *)event_data;
