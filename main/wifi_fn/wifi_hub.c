@@ -308,11 +308,18 @@ void wifi_hub_start(void)
     ESP_ERROR_CHECK(esp_wifi_set_storage(WIFI_STORAGE_RAM));    // settings live in our own NVS blob
     ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_APSTA));
 
+    /* 20 MHz on both sides: the hub Wi-Fi must not change width when a
+       20 MHz-only client (phone) joins, or 40 MHz devices lose their link */
+    ESP_ERROR_CHECK(esp_wifi_set_bandwidth(WIFI_IF_AP,  WIFI_BW_HT20));
+    ESP_ERROR_CHECK(esp_wifi_set_bandwidth(WIFI_IF_STA, WIFI_BW_HT20));
+
     ap_configure();
     sta_configure();
 
     ESP_ERROR_CHECK(esp_wifi_start());
     ESP_ERROR_CHECK(esp_wifi_set_max_tx_power(HUB_TX_POWER));
+
+    ESP_ERROR_CHECK(esp_wifi_set_ps(WIFI_PS_NONE));             // the hub forwards traffic: never let the radio sleep
 }
 
 
