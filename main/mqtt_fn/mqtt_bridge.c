@@ -31,6 +31,8 @@
 #include "mqtt_fn/cloud_client.h"
 #include "mqtt_fn/local_client.h"
 #include "device_fn/vortex_dev.h"
+#include "hub_fn/mqtt_client_fn.h"
+#include "hub_fn/mqtt_state_fn.h"
 
 
 #define BRIDGE_QUEUE_LEN    32
@@ -156,6 +158,12 @@ static void route_up(const bridge_msg_t *msg)
 static void route_down(const bridge_msg_t *msg)
 {
     char sub[24];
+
+    if (mqtt_is_hub_topic(msg->topic)) {
+        mqtt_handle_topic(msg->data);
+        return;
+    }
+
     Vortex_DevStatus *dev = vortex_dev_from_topic(msg->topic, sub, sizeof(sub));  
 
     if (dev == NULL || !is_down_topic(sub)) {

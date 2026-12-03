@@ -24,6 +24,9 @@
 #include "mqtt_fn/mqtt_bridge.h"
 #include "global_fn/global_var.h"
 #include "device_fn/vortex_dev.h"
+#include "hub_fn/mqtt_client_fn.h"
+#include "log_fn/device_log.h"
+#include "ota_fn/ota_update_fn.h"
 
 
 #define SERVER_BROKER_URI   CONFIG_HUB_SERVER_BROKER_URI
@@ -50,6 +53,9 @@ extern const uint8_t _binary_ca_cert_pem_end[];
 static void subscribe_devices(void)
 {
     char topic[96];
+
+    snprintf(topic, sizeof(topic), "%s/cmd_data", mqtt_hub_topic_base());
+    esp_mqtt_client_subscribe(s_client, topic, 1);
 
     for (int i = 0; i < vortex_dev_count(); i++) {
         Vortex_DevStatus *dev = vortex_dev_get(i); 
@@ -86,11 +92,13 @@ static void cloud_event_handler(void *handler_args, esp_event_base_t base, int32
             ESP_LOGI(TAG, "Connected to server broker");
             s_connected = true;
             subscribe_devices();
+            ota_confirm_running_firmware();     // server reached: a new firmware is healthy
             break;
 
         case MQTT_EVENT_DISCONNECTED:
             if (s_connected) {
                 ESP_LOGW(TAG, "Server broker lost (devices keep working locally)");
+                DLOG_WARN("Server link lost");
             }
             s_connected = false;
             break;
