@@ -4,3 +4,5 @@ dependencies:
     version: ">=5.1"
   # Local MQTT broker (Espressif port of mosquitto)
   espressif/mosquitto: "^2.0.20"
+  # DS3231 RTC (same driver as the valve; pulls esp-idf-lib/i2cdev)
+  esp-idf-lib/ds3231: "^1.1.7"

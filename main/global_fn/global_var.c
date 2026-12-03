@@ -31,7 +31,7 @@ HubIdentity hubIdentity = {
 /* ======================================================================== */
 
 /**
- * @brief Hub name from the server cmd_data (hub_mqtt.c fills it)
+ * @brief Hub name from the server cmd_data 
  */
 Hub_CmdData hubCmd = {
     .timestamp   = "",

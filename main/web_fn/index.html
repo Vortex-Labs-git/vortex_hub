@@ -151,7 +151,7 @@ main{max-width:520px;margin:0 auto;padding:14px max(14px,env(safe-area-inset-rig
   </div>
 
   <section class="card">
-    <h2 class="ttl">Hub</h2>
+    <h2 class="ttl">Hub <b id="hubName"></b></h2>
     <dl class="kv">
       <dt>Router</dt><dd><span class="st" id="rSt">–</span><span class="m" id="rInfo"></span></dd>
       <dt>Server</dt><dd><span class="st" id="sSt">–</span><span class="m" id="sInfo"></span></dd>
@@ -382,6 +382,7 @@ main{max-width:520px;margin:0 auto;padding:14px max(14px,env(safe-area-inset-rig
       status($("sSt"), hub.server_connected, "Connected", "Not connected");
       $("sInfo").textContent = (hub.server_uri || "").replace(/^mqtts?:\/\//, "");
       $("apName").textContent = hub.ap_ssid;
+      $("hubName").textContent = hub.hub_name || "";
       $("apInfo").textContent = hub.clients + " joined · ch " + hub.channel;
       $("uptime").textContent = uptime(hub.uptime_s);
     }

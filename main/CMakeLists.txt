@@ -39,4 +39,7 @@ idf_component_register(SRCS
                             json
                             esp_http_server
                             esp_app_format
+                            esp_https_ota
+                            app_update
+                            esp_http_client
                             )

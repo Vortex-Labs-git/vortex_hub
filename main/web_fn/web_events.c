@@ -27,6 +27,7 @@
 #include "global_fn/global_var.h"
 #include "eeprom_fn/device_storage.h"
 #include "eeprom_fn/wifi_storage.h"
+#include "log_fn/device_log.h"
 
 
 #define PASSKEY_VALUE       CONFIG_HUB_WS_PASSKEY
@@ -41,18 +42,25 @@ static const char *TAG = "WEB_EVENTS";
  *                  RESTART (after a reply)
  *==============================================================*/
 
+static char s_restart_reason[64];
+
 static void restart_cb(void *arg)
 {
-    esp_restart();
+    device_restart(s_restart_reason);       // the reason is logged after the restart
 }
 
-static void restart_later(void)
+/**
+ * @brief Restart in RESTART_DELAY_MS (the reply reaches the page first)
+ */
+static void restart_later(const char *reason)
 {
+    strlcpy(s_restart_reason, reason, sizeof(s_restart_reason));
+
     static esp_timer_handle_t timer = NULL;
     const esp_timer_create_args_t args = { .callback = restart_cb, .name = "web_restart" };
 
     if (timer == NULL && esp_timer_create(&args, &timer) != ESP_OK) {
-        esp_restart();
+        device_restart(s_restart_reason);
     }
     esp_timer_start_once(timer, RESTART_DELAY_MS * 1000ULL);
     ESP_LOGW(TAG, "Settings saved, restarting in %d ms", RESTART_DELAY_MS);
@@ -117,7 +125,7 @@ static char *set_hub_devices(const cJSON *json)
         return web_json_result(false, "Could not save the list. Try again.", false);
     }
 
-    restart_later();
+    restart_later("device list changed on the hub page");
     return web_json_result(true, "Saved. The hub is restarting.", true);
 }
 
@@ -173,7 +181,7 @@ static char *set_hub_wifi(const cJSON *json)
         return web_json_result(false, "Could not save the Wi-Fi settings. Try again.", false);
     }
 
-    restart_later();
+    restart_later("Wi-Fi settings changed on the hub page");
     return web_json_result(true, "Saved. The hub is restarting.", true);
 }
 

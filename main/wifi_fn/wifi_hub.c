@@ -35,6 +35,8 @@
 
 #include "wifi_hub.h"
 #include "global_fn/global_var.h"
+#include "log_fn/device_log.h"
+#include "time_fn/time_func.h"
 
 
 /* ======================================================================== */
@@ -181,6 +183,7 @@ static void wifi_event_handler(void *arg, esp_event_base_t event_base, int32_t e
 
         if (s_router_connected) {
             ESP_LOGW(TAG_STA, "Router lost (reason %d): devices stay on the hub, no internet", event->reason);
+            DLOG_WARN("Router lost (reason %d)", event->reason);    
         } else {
             ESP_LOGW(TAG_STA, "Router not reachable (reason %d)", event->reason);
         }
@@ -194,6 +197,11 @@ static void wifi_event_handler(void *arg, esp_event_base_t event_base, int32_t e
     else if (event_base == IP_EVENT && event_id == IP_EVENT_STA_GOT_IP) {
         ip_event_got_ip_t *event = (ip_event_got_ip_t *)event_data;
         ESP_LOGI(TAG_STA, "Router connected, hub IP " IPSTR, IP2STR(&event->ip_info.ip));
+
+        DLOG_INFO("Router \"%s\" connected, hub IP " IPSTR, hubWifi.router_ssid, IP2STR(&event->ip_info.ip));
+
+        /* Sync time (SNTP -> system clock -> RTC) */
+        xTaskCreate(obtain_time, "sntp_task", 4096, NULL, 5, NULL);
 
         s_router_connected = true;
         s_retry_s = RETRY_FIRST_S;

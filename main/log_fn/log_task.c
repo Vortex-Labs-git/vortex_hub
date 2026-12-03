@@ -3,7 +3,7 @@
  * @brief Hub log task: sends the hub log to the server
  *
  * Every LOG_TASK_PERIOD_MS, while the server link is up, unsent entries
- * go out on .../error (hub_mqtt.c). An entry is removed only after it
+ * go out on .../error. An entry is removed only after it
  * was handed to MQTT; otherwise it waits (also across a restart).
  */
 

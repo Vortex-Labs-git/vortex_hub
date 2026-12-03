@@ -4,7 +4,7 @@
  *
  * The server sends the firmware the hub should run in cmd_data every 5 s:
  *   "ota_update":{"version":"1.0.2","url":".../dev_bin/hub_v1.0.2.bin"}
- * hub_mqtt.c calls ota_start(); the update runs only when the version is
+ * calls ota_start(); the update runs only when the version is
  * newer than the running one ("0.0.0" = none). The new image goes to the
  * other OTA partition; the hub restarts into it, and rollback brings the
  * old one back if the new one never reaches the server
@@ -207,7 +207,7 @@ cleanup:
 /**
  * @brief Entry point: validate request and launch the OTA task
  *
- * Called from hub_mqtt.c for every cmd_data with an "ota_update"
+ * Called from for every cmd_data with an "ota_update"
  * object (every 5 s). Returns immediately; nothing happens unless the
  * version is newer than the running one. The update runs in a
  * background task.

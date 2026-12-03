@@ -64,6 +64,24 @@ menu "Vortex Hub"
             default 30
 
     endmenu
+
+    
+    menu "RTC (DS3231)"
+
+        config HUB_RTC_SDA_GPIO
+            int "DS3231 SDA GPIO"
+            range 0 48
+            default 8
+            help
+                ESP32-S3 DevKitC-1 N16R8: GPIO 8 / 9 are free. Do not use
+                GPIO 22-25 (do not exist), 26-32 (flash) or 33-37 (octal PSRAM).
+
+        config HUB_RTC_SCL_GPIO
+            int "DS3231 SCL GPIO"
+            range 0 48
+            default 9
+
+    endmenu
     
 
     menu "Web UI (http://192.168.4.1)"
