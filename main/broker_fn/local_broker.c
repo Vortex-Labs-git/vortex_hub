@@ -10,7 +10,12 @@
  *   vortex_device/<type>/<device_id>/status | state_data | error     (device -> hub)
  *   vortex_device/<type>/<device_id>/cmd_data | control_data         (hub -> device)
  *
- * The broker listens only on the hub Wi-Fi (not on the router LAN).
+ * The broker listens on all interfaces (0.0.0.0): the devices reach it on the
+ * hub Wi-Fi (192.168.4.1) and the hub's own bridge client on loopback
+ * (127.0.0.1). Connecting to its own Wi-Fi address does not work on the hub
+ * (AP + NAT), so the bridge client must use loopback.
+ * It is also reachable from the router network: turn HUB_BROKER_ALLOW_UNKNOWN
+ * off so only the listed devices (and the bridge) can connect.
  *
  * Callbacks (run inside the broker task, keep them short):
  *   on_client_connect  -> accept devices in the hub's device list (client id = device_id)
@@ -26,7 +31,6 @@
 #include "mosq_broker.h"
 
 #include "local_broker.h"
-#include "wifi_fn/wifi_hub.h"
 #include "mqtt_fn/mqtt_bridge.h"
 #include "mqtt_fn/local_client.h"
 #include "device_fn/vortex_dev.h"
@@ -35,10 +39,9 @@
 #define BROKER_TASK_STACK   (32 * 1024)     // same as the mosquitto example
 #define BROKER_TASK_PRIO    5
 #define LOG_DATA_MAX        160             // characters of a message shown in the log
+#define BROKER_BIND_ADDR    "0.0.0.0"       // hub Wi-Fi + loopback (bridge client)
 
 static const char *TAG = "LOCAL_BROKER";
-
-static char s_listen_ip[16];
 
 
 
@@ -107,14 +110,14 @@ static void on_broker_message(char *client, char *topic, char *data, int len, in
 static void local_broker_task(void *pvParameters)
 {
     struct mosq_broker_config config = {
-        .host              = s_listen_ip,
+        .host              = BROKER_BIND_ADDR,
         .port              = LOCAL_BROKER_PORT,
         .tls_cfg           = NULL,                  // plain MQTT inside the hub Wi-Fi
         .handle_message_cb = on_broker_message,
         .handle_connect_cb = on_client_connect,
     };
 
-    ESP_LOGI(TAG, "Broker listening on mqtt://%s:%d", s_listen_ip, LOCAL_BROKER_PORT);
+    ESP_LOGI(TAG, "Broker listening on port %d (devices: mqtt://192.168.4.1, bridge: mqtt://127.0.0.1)", LOCAL_BROKER_PORT);
 
     int ret = mosq_broker_run(&config);
 
@@ -123,12 +126,10 @@ static void local_broker_task(void *pvParameters)
 }
 
 /**
- * @brief Start the broker on the hub Wi-Fi address (call after wifi_hub_start)
+ * @brief Start the broker (call after wifi_hub_start)
  */
 void local_broker_start(void)
 {
-    wifi_hub_ap_ip(s_listen_ip, sizeof(s_listen_ip));
-
     if (xTaskCreate(local_broker_task, "local_broker", BROKER_TASK_STACK, NULL, BROKER_TASK_PRIO, NULL) != pdPASS) {
         ESP_LOGE(TAG, "Failed to create broker task");
     }

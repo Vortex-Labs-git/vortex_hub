@@ -7,6 +7,9 @@
  * The hub reads device messages straight from the broker (message
  * callback), so this client only publishes; it subscribes to nothing.
  * Client id = "<hub_id>_bridge" (the broker always accepts it).
+ *
+ * It connects over loopback (127.0.0.1), not the hub Wi-Fi address:
+ * on the hub (AP + NAT) a connection to its own 192.168.4.1 times out.
  */
 
 #include <string.h>
@@ -16,7 +19,6 @@
 
 #include "mqtt_fn/local_client.h"
 #include "broker_fn/local_broker.h"
-#include "wifi_fn/wifi_hub.h"
 #include "global_fn/global_var.h"
 
 
@@ -43,7 +45,14 @@ static void local_event_handler(void *handler_args, esp_event_base_t base, int32
             break;
 
         case MQTT_EVENT_DISCONNECTED:
+            if (s_connected) {
+                ESP_LOGW(TAG, "Local broker connection lost (server commands wait)");
+            }
             s_connected = false;
+            break;
+
+        case MQTT_EVENT_ERROR:
+            ESP_LOGW(TAG, "Cannot reach the local broker, retrying");
             break;
 
         default:
@@ -89,16 +98,14 @@ const char *local_client_id(void)
  */
 void local_client_start(void)
 {
-    char ap_ip[16];
-    wifi_hub_ap_ip(ap_ip, sizeof(ap_ip));
-
-    snprintf(s_uri, sizeof(s_uri), "mqtt://%s:%d", ap_ip, LOCAL_BROKER_PORT);
+    snprintf(s_uri, sizeof(s_uri), "mqtt://127.0.0.1:%d", LOCAL_BROKER_PORT);
     snprintf(s_client_id, sizeof(s_client_id), "%s_bridge", hubIdentity.hub_id);
 
     esp_mqtt_client_config_t config = {
         .broker.address.uri             = s_uri,
         .credentials.client_id          = s_client_id,
         .network.disable_auto_reconnect = false,
+        .network.reconnect_timeout_ms   = 2000,     // the broker is local: retry fast
         .session.keepalive              = 60,
         .buffer.size                    = 4096,
     };
@@ -111,4 +118,5 @@ void local_client_start(void)
 
     esp_mqtt_client_register_event(s_client, ESP_EVENT_ANY_ID, local_event_handler, NULL);
     esp_mqtt_client_start(s_client);
+    ESP_LOGI(TAG, "Bridge client %s -> %s", s_client_id, s_uri);
 }
