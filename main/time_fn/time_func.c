@@ -1,17 +1,25 @@
 /**
  * @file time_func.c
- * @brief SNTP Time Synchronization and Timestamp Utilities
+ * @brief SNTP Time Synchronization, DS3231 RTC and Timestamp Utilities
  *
  * This module:
- *  - Synchronizes system time using SNTP (NTP servers)
- *  - Configures timezone
- *  - Waits until valid time is obtained
+ *  - Configures the timezone (Asia/Colombo)
+ *  - At boot: sets the system time from the DS3231 RTC (works without internet)
+ *  - When the router connects: synchronizes with SNTP and updates the RTC
+ *    (obtain_time task, started from wifi_hub.c on every router IP)
  *  - Provides helper function to get ISO 8601 timestamps
+ *
+ * Same functions as the valve's time_fn, with these hub changes:
+ *  - I2C pins from menuconfig (ESP32-S3 has no GPIO 22; 26-37 are flash / PSRAM)
+ *  - A missing or unset RTC does not stop the boot; the hub then waits for SNTP
+ *  - The DS3231 keeps UTC; the timezone is set back after reading it
  */
 
 #include <stdio.h>
 #include <time.h>
 #include <string.h>
+#include <stdbool.h>
+#include <sys/time.h>
 
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
@@ -27,110 +35,130 @@
 #include "time_fn/time_func.h"
 #include "log_fn/device_log.h"
 
-#define I2C_PORT I2C_NUM_0
-#define SDA_GPIO 21
-#define SCL_GPIO 22
 
+#define I2C_PORT            I2C_NUM_0
+#define SDA_GPIO            CONFIG_HUB_RTC_SDA_GPIO
+#define SCL_GPIO            CONFIG_HUB_RTC_SCL_GPIO
+
+#define TIMEZONE            "IST-5:30"          // same as the valve
+#define SNTP_SERVER         "pool.ntp.org"
+#define SYNC_RETRY_COUNT    30                  // x 2 s
+#define VALID_YEAR          2024                // earlier = clock / RTC not set
 
 static const char *TAG_TIME = "TimeSync";
 
 static i2c_dev_t rtc_dev;
+static bool      s_rtc_ok = false;              // DS3231 found at boot
+
+
 
 /* ======================================================================== */
-/* ========================== RTC FUNCTIONS ======================== */
+/* ============================ RTC FUNCTIONS ============================= */
 /* ======================================================================== */
-void rtcmodule_init(void)
+
+static void rtcmodule_init(void)
 {
     memset(&rtc_dev, 0, sizeof(i2c_dev_t));
-    ESP_ERROR_CHECK(i2cdev_init());
-    ESP_ERROR_CHECK(ds3231_init_desc(&rtc_dev, I2C_PORT, SDA_GPIO, SCL_GPIO));
 
-    ESP_LOGI(TAG_TIME, "RTC initialized");
-}
-
-bool rtc_get_time(struct tm *timeinfo) {
-    if (ds3231_get_time(&rtc_dev, timeinfo) == ESP_OK) {
-        return true;
+    esp_err_t err = i2cdev_init();
+    if (err == ESP_OK) {
+        err = ds3231_init_desc(&rtc_dev, I2C_PORT, SDA_GPIO, SCL_GPIO);
     }
-    return false;
+
+    if (err != ESP_OK) {
+        ESP_LOGW(TAG_TIME, "RTC init failed (%s): time only from SNTP", esp_err_to_name(err));
+        DLOG_WARN("RTC init failed: %s", esp_err_to_name(err));
+        return;
+    }
+
+    s_rtc_ok = true;
+    ESP_LOGI(TAG_TIME, "RTC initialized (SDA %d, SCL %d)", SDA_GPIO, SCL_GPIO);
 }
 
-void rtc_set_time(const struct tm *timeinfo) {
-    ds3231_set_time(&rtc_dev, timeinfo);
+static bool rtc_get_time(struct tm *timeinfo)
+{
+    return s_rtc_ok && ds3231_get_time(&rtc_dev, timeinfo) == ESP_OK;
 }
 
-void set_system_time_from_rtc(void)
+static void rtc_set_time(const struct tm *timeinfo)
+{
+    if (s_rtc_ok) {
+        ds3231_set_time(&rtc_dev, (struct tm *)timeinfo);
+    }
+}
+
+/**
+ * @brief System time <- RTC (the RTC keeps UTC)
+ */
+static void set_system_time_from_rtc(void)
 {
     struct tm rtc_time;
 
+    if (!s_rtc_ok) {
+        return;
+    }
     if (!rtc_get_time(&rtc_time)) {
         ESP_LOGW(TAG_TIME, "RTC read failed");
         DLOG_WARN("RTC read failed");
         return;
     }
+    if (rtc_time.tm_year + 1900 < VALID_YEAR) {
+        ESP_LOGW(TAG_TIME, "RTC not set yet (year %d), waiting for SNTP", rtc_time.tm_year + 1900);
+        return;
+    }
 
+    /* mktime() uses the timezone: read the RTC as UTC, then back to local time */
     setenv("TZ", "UTC0", 1);
     tzset();
-
     time_t utc_time = mktime(&rtc_time);
+    setenv("TZ", TIMEZONE, 1);
+    tzset();
 
     struct timeval now = {
-        .tv_sec = utc_time,
+        .tv_sec  = utc_time,
         .tv_usec = 0
     };
     settimeofday(&now, NULL);
 
-    time_t current;
-    struct tm local_time;
-
-    time(&current);
-    localtime_r(&current, &local_time);
-
-    ESP_LOGI(TAG_TIME,
-             "System time restored from RTC: %04d-%02d-%02d %02d:%02d:%02d",
-             local_time.tm_year + 1900,
-             local_time.tm_mon + 1,
-             local_time.tm_mday,
-             local_time.tm_hour,
-             local_time.tm_min,
-             local_time.tm_sec);
+    char timestamp[32];
+    get_current_timestamp(timestamp, sizeof(timestamp));
+    ESP_LOGI(TAG_TIME, "System time restored from RTC: %s", timestamp);
 }
 
-
-void update_rtc_after_ntp(void)
+/**
+ * @brief RTC <- system time (after SNTP)
+ */
+static void update_rtc_after_ntp(void)
 {
     time_t now;
     struct tm utc_time;
+
+    if (!s_rtc_ok) {
+        return;
+    }
     time(&now);
     gmtime_r(&now, &utc_time);
-    rtc_set_time(&utc_time); // Update RTC
+    rtc_set_time(&utc_time);
     ESP_LOGI(TAG_TIME, "RTC updated from NTP");
 }
+
 
 
 /* ======================================================================== */
 /* ========================== TIME SYNCHRONIZATION ======================== */
 /* ======================================================================== */
 
-/**
- * @brief Synchronize system time using SNTP
- *
- * This function:
- *  1. Configures SNTP in polling mode
- *  2. Sets multiple NTP servers (for redundancy)
- *  3. Initializes SNTP service
- *  4. Sets timezone to Asia/Colombo
- *  5. Blocks until a valid time is received
- *
- * The function waits in a loop until the year becomes >= 2020,
- * which ensures that the system time has been properly updated
- * from the NTP server (instead of default epoch time).
- *
- * @note This function blocks until time is synchronized.
- *       Should be called after WiFi connection is established.
- */
-static bool s_sntp_started = false;   /* SNTP configured at least once */
+static bool s_sntp_started      = false;        // SNTP configured at least once
 static bool s_sync_task_running = false;
+
+/**
+ * @brief Synchronize system time using SNTP (FreeRTOS task, deletes itself)
+ *
+ * Start it after the router gives the hub an IP:
+ *     xTaskCreate(obtain_time, "sntp_task", 4096, NULL, 5, NULL);
+ *
+ * Waits up to 60 s for a sync, then writes the time to the RTC.
+ */
 void obtain_time(void *pvParameters)
 {
     (void) pvParameters;
@@ -145,9 +173,7 @@ void obtain_time(void *pvParameters)
     if (!s_sntp_started) {
         ESP_LOGI(TAG_TIME, "Initializing SNTP");
         esp_sntp_setoperatingmode(ESP_SNTP_OPMODE_POLL);
-        esp_sntp_setservername(0, "pool.ntp.org");
-        esp_sntp_setservername(1, "time.nist.gov");
-        esp_sntp_setservername(2, "time.google.com");
+        esp_sntp_setservername(0, SNTP_SERVER);         // 1 server (CONFIG_LWIP_SNTP_MAX_SERVERS = 1)
         esp_sntp_init();
         s_sntp_started = true;
     } else {
@@ -156,58 +182,32 @@ void obtain_time(void *pvParameters)
         esp_sntp_restart();
     }
 
-
-    time_t now = 0;
-    struct tm timeinfo = {0};
-    
     int retry = 0;
-    const int retry_count = 30;
-
-    while (sntp_get_sync_status() == SNTP_SYNC_STATUS_RESET &&
-        retry < retry_count)
-    {
+    while (sntp_get_sync_status() == SNTP_SYNC_STATUS_RESET && retry < SYNC_RETRY_COUNT) {
         ESP_LOGI(TAG_TIME, "Waiting for SNTP sync...");
         vTaskDelay(pdMS_TO_TICKS(2000));
         retry++;
     }
 
+    time_t now = 0;
+    struct tm timeinfo = {0};
     time(&now);
     localtime_r(&now, &timeinfo);
 
-    if (timeinfo.tm_year >= (2020 - 1900)) {
-        setenv("TZ", "IST-5:30", 1);
-        tzset();
-
-        ESP_LOGI(TAG_TIME, "NTP Time synchronized successfully");
-        ESP_LOGI(TAG_TIME, "Current ntp time: %04d-%02d-%02d %02d:%02d:%02d", timeinfo.tm_year + 1900, timeinfo.tm_mon + 1, timeinfo.tm_mday, timeinfo.tm_hour, timeinfo.tm_min, timeinfo.tm_sec);
-
-        // Update RTC after NTP sync
-        update_rtc_after_ntp();
-    } else {
-        ESP_LOGW(TAG_TIME, "NTP Time sync failed, using default system time");
-        DLOG_WARN("NTP Time sync failed, using default system time");
-    }
-
-    vTaskDelete(NULL); // Delete task after finishing
-}
-
-
-void Real_time_read(void *pvParameters){
-    (void) pvParameters;
-
-    setenv("TZ", "IST-5:30", 1);
-    tzset();
-
-    while(1) {
-
+    if (sntp_get_sync_status() != SNTP_SYNC_STATUS_RESET && timeinfo.tm_year + 1900 >= VALID_YEAR) {
         char timestamp[32];
         get_current_timestamp(timestamp, sizeof(timestamp));
-        ESP_LOGI(TAG_TIME, "Obtain Current Time loop: %s", timestamp);
+        ESP_LOGI(TAG_TIME, "NTP Time synchronized successfully: %s", timestamp);
 
-        vTaskDelay(pdMS_TO_TICKS(2000));
+        update_rtc_after_ntp();
+    } else {
+        ESP_LOGW(TAG_TIME, "NTP Time sync failed, using %s time", s_rtc_ok ? "RTC" : "default system");
+        DLOG_WARN("NTP Time sync failed, using %s time", s_rtc_ok ? "RTC" : "default system");
     }
-}
 
+    s_sync_task_running = false;                        // the next router connect can sync again
+    vTaskDelete(NULL);
+}
 
 
 
@@ -218,16 +218,7 @@ void Real_time_read(void *pvParameters){
 /**
  * @brief Get current local timestamp in ISO 8601 format
  *
- * Format:
- *     YYYY-MM-DDTHH:MM:SSZ
- *
- * Example:
- *     2026-02-18T14:25:30Z
- *
- * @param[out] timestamp        Pointer to buffer to store formatted string
- * @param[in]  timestamp_size   Size of the buffer
- *
- * @note Ensure buffer size is at least 25 bytes to safely hold ISO string.
+ * Example: 2026-12-03T16:35:08+0530   (1970-... until the RTC or SNTP set the clock)
  */
 void get_current_timestamp(char *timestamp, size_t timestamp_size)
 {
@@ -235,24 +226,25 @@ void get_current_timestamp(char *timestamp, size_t timestamp_size)
     struct tm local_time;
 
     time(&rawtime);
-
     localtime_r(&rawtime, &local_time);
 
-    strftime(timestamp,
-             timestamp_size,
-             "%Y-%m-%dT%H:%M:%S%z",
-             &local_time);
+    strftime(timestamp, timestamp_size, "%Y-%m-%dT%H:%M:%S%z", &local_time);
 }
 
+
+
 /* ======================================================================== */
-/* ======================= Module Initialization ======================= */
+/* ======================= Module Initialization ========================== */
 /* ======================================================================== */
 
+/**
+ * @brief Timezone + RTC (call early at boot; SNTP starts when the router connects)
+ */
 void time_module_init(void)
 {
     ESP_LOGI(TAG_TIME, "Initializing Time Module");
 
-    setenv("TZ", "IST-5:30", 1);
+    setenv("TZ", TIMEZONE, 1);
     tzset();
 
     // Initialize RTC
@@ -260,7 +252,4 @@ void time_module_init(void)
 
     // Set system time from RTC first
     set_system_time_from_rtc();
-
-    xTaskCreate(Real_time_read, "real_time_read", 4096, NULL, 5, NULL);
-    
 }
