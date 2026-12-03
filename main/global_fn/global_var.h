@@ -31,6 +31,11 @@ typedef struct {
     bool set_wifi;              // true = set by the user, false = menuconfig default
 } HubWifi;
 
+typedef struct {
+    char timestamp[40];
+    char device_name[50];       // smart_hub.hub_name
+} Hub_CmdData;
+
 
 
 /* ======================================================================== */
