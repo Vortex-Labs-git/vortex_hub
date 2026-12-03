@@ -1,3 +1,21 @@
+/**
+ * @file ota_update_fn.c
+ * @brief Hub firmware update (OTA) over HTTPS, same as the valve / sensor unit
+ *
+ * The server sends the firmware the hub should run in cmd_data every 5 s:
+ *   "ota_update":{"version":"1.0.2","url":".../dev_bin/hub_v1.0.2.bin"}
+ * hub_mqtt.c calls ota_start(); the update runs only when the version is
+ * newer than the running one ("0.0.0" = none). The new image goes to the
+ * other OTA partition; the hub restarts into it, and rollback brings the
+ * old one back if the new one never reaches the server
+ * (ota_confirm_running_firmware on the first server connect).
+ *
+ * Devices keep working through the hub while it downloads; they reconnect
+ * after the restart.
+ */
+
+#include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <inttypes.h>
 #include "freertos/FreeRTOS.h"
@@ -7,9 +25,6 @@
 #include "esp_ota_ops.h"
 #include "esp_app_desc.h"
 
-#include "global_fn/global_var.h"
-#include "sensor_fn/sensor_process.h"
-#include "sensor_fn/led_indicators.h"
 #include "ota_fn/ota_update_fn.h"
 #include "log_fn/device_log.h"
 
@@ -26,17 +41,27 @@ typedef struct {
     char version[32];
 } OtaRequest;
 
-static bool ota_running = false;
+#define OTA_RETRY_SEC   600         /* a failed version is tried again after 10 min */
+
+static volatile bool ota_running = false;
 
 
 /* Device log: the server repeats a failed OTA request every 5 s,
    so start/fail are logged once per requested version */
-static char ota_failed_version[32] = "";
+static char       ota_failed_version[32] = "";
+static TickType_t ota_failed_tick = 0;
 
 static void ota_log_failed(const char *version, esp_err_t err) {
+    ota_failed_tick = xTaskGetTickCount();
     if (strcmp(ota_failed_version, version) == 0) return;
     strlcpy(ota_failed_version, version, sizeof(ota_failed_version));
     DLOG_ERROR("Firmware update to v%s failed: %s", version, esp_err_to_name(err));
+}
+
+/* The server repeats the request every 5 s: wait before trying a failed version again */
+static bool ota_retry_wait(const char *version) {
+    return strcmp(ota_failed_version, version) == 0 &&
+           (xTaskGetTickCount() - ota_failed_tick) < pdMS_TO_TICKS(OTA_RETRY_SEC * 1000);
 }
 
 
@@ -72,14 +97,13 @@ static int fw_version_compare(const char *a, const char *b) {
 /**
  * @brief Background task that performs the full OTA update
  *
- * Runs in parallel with normal operation — the valve control,
- * MQTT publishing, and scheduling all keep working during the
- * download. The new image is written to the INACTIVE partition,
- * so the running firmware is never touched.
+ * Runs in parallel with normal operation - the broker, the bridge and
+ * the web UI keep working during the download. The new image is
+ * written to the INACTIVE partition, so the running firmware is
+ * never touched.
  *
- * Safety gates (checked before download starts):
- *   1. Requested version must be strictly newer than running
- *   2. Valve must be in fully closed (safe) state
+ * Safety gate (checked before download starts):
+ *   Requested version must be strictly newer than running
  *
  * Failure behavior:
  *   - Any failure before esp_https_ota_finish() leaves the
@@ -101,11 +125,6 @@ static void ota_task(void *pvParameter) {
         goto cleanup;
     }
 
-    if (strcmp(req->version, running_app->version) == 0) {
-        ESP_LOGW(TAG, "Same version, skipping OTA");
-        goto cleanup;
-    }
-
 
     /*----------------- 2. Start HTTPS Download -----------------*/
     ota_running = true;
@@ -114,8 +133,6 @@ static void ota_task(void *pvParameter) {
     if (strcmp(ota_failed_version, req->version) != 0) {
         DLOG_INFO("Firmware update started: v%s -> v%s", running_app->version, req->version);
     }
-
-    led_blink2(&redLED, 1000, 1000);
 
     esp_http_client_config_t http_config = {
         .url = req->url,
@@ -133,7 +150,6 @@ static void ota_task(void *pvParameter) {
         ESP_LOGE(TAG, "OTA begin failed: %s", esp_err_to_name(err));
 
         ota_log_failed(req->version, err);
-        ota_running = false;
         goto cleanup;
     }
 
@@ -177,9 +193,8 @@ static void ota_task(void *pvParameter) {
         ota_log_failed(req->version, err);
     }
 
-    ota_running = false;
-
 cleanup:
+    ota_running = false;
     free(req);
     vTaskDelete(NULL);
 }
@@ -192,21 +207,27 @@ cleanup:
 /**
  * @brief Entry point: validate request and launch the OTA task
  *
- * Called from the MQTT handler (mqtt_handle_cmd_data) when an
- * "ota_update" object is received. Returns immediately — the
- * actual update runs in a background task.
+ * Called from hub_mqtt.c for every cmd_data with an "ota_update"
+ * object (every 5 s). Returns immediately; nothing happens unless the
+ * version is newer than the running one. The update runs in a
+ * background task.
  *
  * @param url      HTTPS URL of the firmware binary
- * @param version  Target firmware version (e.g. "3.2.2")
+ * @param version  Target firmware version (e.g. "1.0.2")
  */
 void ota_start(const char *url, const char *version) {
+    if (version == NULL || fw_version_compare(version, esp_app_get_description()->version) <= 0) {
+        return;                                 /* same / older / "0.0.0": nothing to do */
+    }
     if (ota_running) {
-        ESP_LOGW(TAG, "OTA already in progress");
-        return;
+        return;                                 /* already downloading */
     }
     if (url == NULL || strlen(url) == 0) {
         ESP_LOGE(TAG, "Empty OTA URL");
         return;
+    }
+    if (ota_retry_wait(version)) {
+        return;                                 /* failed recently, wait */
     }
 
     OtaRequest *req = calloc(1, sizeof(OtaRequest));
@@ -214,7 +235,12 @@ void ota_start(const char *url, const char *version) {
     strlcpy(req->url, url, sizeof(req->url));
     strlcpy(req->version, version ? version : "", sizeof(req->version));
 
-    xTaskCreate(ota_task, "ota_task", 8192, req, 5, NULL);
+    ota_running = true;                         /* before the task runs: no second start */
+    if (xTaskCreate(ota_task, "ota_task", 8192, req, 5, NULL) != pdPASS) {
+        ESP_LOGE(TAG, "Failed to create OTA task");
+        ota_running = false;
+        free(req);
+    }
 }
 
 
@@ -230,7 +256,7 @@ void ota_start(const char *url, const char *version) {
  * (crash/watchdog) before this function runs, the bootloader
  * automatically rolls back to the previous firmware.
  *
- * Called from MQTT_EVENT_CONNECTED — reaching that point proves
+ * Called from the server MQTT_EVENT_CONNECTED (cloud_client.c) - reaching that point proves
  * WiFi, TLS, and broker connectivity all work on the new build,
  * which is our definition of "healthy".
  *
