@@ -112,6 +112,15 @@ menu "Vortex Hub"
             help
                 Same broker the devices use on a normal router.
 
+        config HUB_MQTT_LOG
+            bool "Log the hub's MQTT traffic with the server"
+            default y
+            help
+                Subscriptions, the hub's own messages (status, state_data,
+                logs, cmd_data) and every device message forwarded to or
+                from the server. For bench testing. Turn off once the hub
+                is in use.
+
     endmenu
 
     

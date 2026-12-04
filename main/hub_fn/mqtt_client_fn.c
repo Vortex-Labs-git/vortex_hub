@@ -34,6 +34,8 @@
 #define PUB_TASK_STACK      6144
 #define PUB_TASK_PRIO       4
 
+#define LOG_DATA_MAX        160             // characters of a message shown in the log
+
 static const char *TAG = "MQTT_CLIENT";
 
 static char         base_topic[TOPIC_BASE_LEN];     // vortex_device/vortex_hub/<hub_id>
@@ -84,10 +86,17 @@ bool mqtt_publish_message(const char *sub_topic, cJSON *message)
     char topic[TOPIC_BASE_LEN + 16];
     snprintf(topic, sizeof(topic), "%s/%s", base_topic, sub_topic);
 
+    int  len  = strlen(payload);
     bool sent = cloud_client_publish(topic, payload, strlen(payload), false);
     if (!sent) {
         ESP_LOGE(TAG, "Publish failed: %s", topic);
     }
+#if CONFIG_HUB_MQTT_LOG
+    else {
+        int shown = (len < LOG_DATA_MAX) ? len : LOG_DATA_MAX;
+        ESP_LOGI(TAG, "hub -> server %s (%d B)\n%.*s%s", topic, len, shown, payload, (len > shown) ? " ..." : "");
+    }
+#endif
 
     cJSON_free(payload);
     return sent;
