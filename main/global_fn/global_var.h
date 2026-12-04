@@ -263,6 +263,7 @@ typedef struct {
 extern HubIdentity   hubIdentity;
 extern HubWifi       hubWifi;
 extern HubDeviceList hubDeviceList;
+extern Hub_CmdData   hubCmd; 
 
 // Created at boot from hubDeviceList: one entry per expected device
 extern Vortex_VA *vortexValves;
